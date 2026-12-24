@@ -23,3 +23,18 @@ if(ARMRAL_COMPAT_REF_LIB)
   set_target_properties(compat_ref PROPERTIES LINKER_LANGUAGE CXX)
   add_test(NAME armral_compat_vs_ref COMMAND compat_ref)
 endif()
+
+# Golden vectors (bit-exact functions, any target): test/golden/golden.h
+# was generated from real ArmRAL with the golden_gen target below.
+add_executable(armral_compat_golden ${_ac}/test/golden/golden.c)
+target_include_directories(armral_compat_golden PRIVATE ${_ac}/test/golden)
+target_link_libraries(armral_compat_golden armral_compat)
+add_test(NAME armral_compat_golden COMMAND armral_compat_golden)
+if(ARMRAL_COMPAT_REF_LIB)
+  add_executable(golden_gen ${_ac}/test/golden/golden.c)
+  target_compile_definitions(golden_gen PRIVATE GOLDEN_GEN)
+  target_include_directories(golden_gen PRIVATE ${_ac}/test/ref)
+  add_dependencies(golden_gen armral_ref_lib)
+  target_link_libraries(golden_gen armral_compat ${_ref} ${_cxx} Threads::Threads)
+  set_target_properties(golden_gen PROPERTIES LINKER_LANGUAGE CXX)
+endif()
