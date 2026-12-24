@@ -81,3 +81,87 @@ void t_lowphy(void)
     }
     h_report(&r);
 }
+
+/* ---- FIR ---- */
+void t_fir(void)
+{
+    static armral_cmplx_f32_t x[9000], b[80], y1[9000], y2[9000];
+    static armral_cmplx_f16_t hx[9000], hb[80], hy1[9000], hy2[9000];
+    static armral_cmplx_int16_t ix[9000], ib[80], iy1[9000], iy2[9000];
+    static double d1[18000], d2[18000], dx[18000];
+    for (int dec = 0; dec < 2; dec++) {
+        struct h_res rf, rh, ri;
+        h_res_init(&rf, dec ? "armral_fir_filter_cf32_decimate_2" : "armral_fir_filter_cf32", "numeric");
+        h_res_init(&rh, dec ? "armral_fir_filter_cf16_decimate_2" : "armral_fir_filter_cf16", "numeric");
+        h_res_init(&ri, dec ? "armral_fir_filter_cs16_decimate_2" : "armral_fir_filter_cs16", "bit-exact");
+        for (int it = 0; it < 100; it++) {
+            uint32_t size = 8 * (1 + (uint32_t)(h_rnd() % 400)), taps = 1 + (uint32_t)(h_rnd() % 64);
+            uint32_t nin = size + taps + 16, nout = dec ? size / 2 : size;
+            memset(x, 0, sizeof x); memset(b, 0, sizeof b);
+            memset(hx, 0, sizeof hx); memset(hb, 0, sizeof hb);
+            memset(ix, 0, sizeof ix); memset(ib, 0, sizeof ib);
+            for (uint32_t i = 0; i < size + taps; i++) {
+                x[i].re = (float)h_gauss(); x[i].im = (float)h_gauss();
+                hx[i].re = (armral_half)(h_gauss() * 0.5); hx[i].im = (armral_half)(h_gauss() * 0.5);
+                ix[i].re = (int16_t)(h_gauss() * 6000); ix[i].im = (int16_t)(h_gauss() * 6000);
+            }
+            for (uint32_t i = 0; i < taps; i++) {
+                b[i].re = (float)h_gauss() / taps; b[i].im = (float)h_gauss() / taps;
+                hb[i].re = (armral_half)(h_gauss() / taps); hb[i].im = (armral_half)(h_gauss() / taps);
+                ib[i].re = (int16_t)(h_gauss() * 30000 / taps); ib[i].im = (int16_t)(h_gauss() * 30000 / taps);
+            }
+            (void)nin;
+            if (dec) {
+                armral_fir_filter_cf32_decimate_2(size, taps, x, b, y1);
+                ref_armral_fir_filter_cf32_decimate_2(size, taps, x, b, y2);
+            } else {
+                armral_fir_filter_cf32(size, taps, x, b, y1);
+                ref_armral_fir_filter_cf32(size, taps, x, b, y2);
+            }
+            for (uint32_t n = 0; n < nout; n++) {
+                double sr = 0, si = 0;
+                for (uint32_t t = 0; t < taps; t++) {
+                    armral_cmplx_f32_t v = x[(dec ? 2 : 1) * n + t];
+                    sr += (double)v.re * b[t].re - (double)v.im * b[t].im;
+                    si += (double)v.re * b[t].im + (double)v.im * b[t].re;
+                }
+                dx[2 * n] = sr; dx[2 * n + 1] = si;
+                d1[2 * n] = y1[n].re; d1[2 * n + 1] = y1[n].im; d2[2 * n] = y2[n].re; d2[2 * n + 1] = y2[n].im;
+            }
+            h_numeric(&rf, d1, d2, dx, nout, 1e-6);
+            if (dec) {
+                armral_fir_filter_cf16_decimate_2(size, taps, hx, hb, hy1);
+                ref_armral_fir_filter_cf16_decimate_2(size, taps, hx, hb, hy2);
+            } else {
+                armral_fir_filter_cf16(size, taps, hx, hb, hy1);
+                ref_armral_fir_filter_cf16(size, taps, hx, hb, hy2);
+            }
+            for (uint32_t n = 0; n < nout; n++) {
+                double sr = 0, si = 0;
+                for (uint32_t t = 0; t < taps; t++) {
+                    armral_cmplx_f16_t v = hx[(dec ? 2 : 1) * n + t];
+                    sr += (double)v.re * (double)hb[t].re - (double)v.im * (double)hb[t].im;
+                    si += (double)v.re * (double)hb[t].im + (double)v.im * (double)hb[t].re;
+                }
+                dx[2 * n] = sr; dx[2 * n + 1] = si;
+                d1[2 * n] = (double)hy1[n].re; d1[2 * n + 1] = (double)hy1[n].im;
+                d2[2 * n] = (double)hy2[n].re; d2[2 * n + 1] = (double)hy2[n].im;
+            }
+            h_numeric(&rh, d1, d2, dx, nout, 2e-3);
+            memset(iy1, 0, sizeof iy1); memset(iy2, 0, sizeof iy2);
+            if (dec) {
+                armral_fir_filter_cs16_decimate_2(size, taps, ix, ib, iy1);
+                ref_armral_fir_filter_cs16_decimate_2(size, taps, ix, ib, iy2);
+            } else {
+                armral_fir_filter_cs16(size, taps, ix, ib, iy1);
+                ref_armral_fir_filter_cs16(size, taps, ix, ib, iy2);
+            }
+            if (!h_same(&ri, iy1, iy2, 4 * nout) && getenv("H_DEBUG")) {
+                uint32_t q = 0;
+                while (!memcmp(iy1 + q, iy2 + q, 4)) q++;
+                printf("  fir16 dec=%d size=%u taps=%u at %u: %d,%d vs %d,%d\n", dec, size, taps, q, iy1[q].re, iy1[q].im, iy2[q].re, iy2[q].im);
+            }
+        }
+        h_report(&rf); h_report(&rh); h_report(&ri);
+    }
+}

@@ -74,7 +74,7 @@ int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*fn)(void); } fam[] = {
         {"crc", t_crc}, {"ldpc", t_ldpc}, {"polar", t_polar}, {"turbo", t_turbo},
-        {"tbcc", t_tbcc}, {"math", t_math}, {"linalg", t_linalg}, {"svd", t_svd}, {"lowphy", t_lowphy},
+        {"tbcc", t_tbcc}, {"math", t_math}, {"linalg", t_linalg}, {"svd", t_svd}, {"fir", t_fir}, {"lowphy", t_lowphy},
     };
     int fer = 0, any = 0;
     for (int i = 1; i < argc; i++)
