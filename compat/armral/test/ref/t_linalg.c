@@ -272,3 +272,112 @@ void t_linalg(void)
         h_report(&rb);
     }
 }
+
+/* ---- SVD: singular values against a double one-sided Jacobi, and the
+ * reconstruction / orthogonality of the singular vectors ---- */
+static void dsvd_values(int m, int n, const armral_cmplx_f32_t *a, double *s)
+{
+    static cd W[65536];
+    for (int i = 0; i < m * n; i++) W[i] = (cd){a[i].re, a[i].im};
+    for (int sweep = 0; sweep < 60; sweep++) {
+        int rot = 0;
+        for (int p = 0; p < n - 1; p++)
+            for (int q = p + 1; q < n; q++) {
+                double al = 0, be = 0, gr = 0, gi = 0;
+                for (int i = 0; i < m; i++) {
+                    cd x = W[p * m + i], y = W[q * m + i];
+                    al += x.re * x.re + x.im * x.im; be += y.re * y.re + y.im * y.im;
+                    gr += x.re * y.re + x.im * y.im; gi += x.re * y.im - x.im * y.re;
+                }
+                double g = hypot(gr, gi);
+                if (g <= 1e-15 * sqrt(al * be)) continue;
+                rot = 1;
+                double z = (be - al) / (2 * g), t = (z >= 0 ? 1 : -1) / (fabs(z) + sqrt(1 + z * z));
+                double c = 1 / sqrt(1 + t * t), sn = c * t, er = gr / g, ei = -gi / g;
+                for (int i = 0; i < m; i++) {
+                    cd x = W[p * m + i], y = W[q * m + i];
+                    cd yy = {y.re * er - y.im * ei, y.im * er + y.re * ei};
+                    W[p * m + i] = (cd){c * x.re - sn * yy.re, c * x.im - sn * yy.im};
+                    W[q * m + i] = (cd){sn * x.re + c * yy.re, sn * x.im + c * yy.im};
+                }
+            }
+        if (!rot) break;
+    }
+    for (int j = 0; j < n; j++) {
+        double v = 0;
+        for (int i = 0; i < m; i++) v += W[j * m + i].re * W[j * m + i].re + W[j * m + i].im * W[j * m + i].im;
+        s[j] = sqrt(v);
+    }
+    for (int i = 0; i < n; i++)
+        for (int j = i + 1; j < n; j++)
+            if (s[j] > s[i]) { double t = s[i]; s[i] = s[j]; s[j] = t; }
+}
+
+/* ||A - U S V^H|| / ||A|| + ||U^H U - I|| + ||V^H V - I|| */
+static double svd_resid(int m, int n, const armral_cmplx_f32_t *a, const float *s,
+                        const armral_cmplx_f32_t *u, const armral_cmplx_f32_t *vt)
+{
+    double e = 0, na = 0, eo = 0;
+    for (int i = 0; i < m; i++)
+        for (int j = 0; j < n; j++) {
+            cd acc = {0, 0};
+            for (int k = 0; k < n; k++) {
+                cd p = cm((cd){u[k * m + i].re * s[k], u[k * m + i].im * s[k]}, (cd){vt[j * n + k].re, vt[j * n + k].im});
+                acc.re += p.re; acc.im += p.im;
+            }
+            cd x = {a[j * m + i].re, a[j * m + i].im};
+            e += (x.re - acc.re) * (x.re - acc.re) + (x.im - acc.im) * (x.im - acc.im);
+            na += x.re * x.re + x.im * x.im;
+        }
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n; j++) {
+            cd uu = {0, 0}, vv = {0, 0};
+            for (int k = 0; k < m; k++) {
+                cd p = cm((cd){u[i * m + k].re, -u[i * m + k].im}, (cd){u[j * m + k].re, u[j * m + k].im});
+                uu.re += p.re; uu.im += p.im;
+            }
+            for (int k = 0; k < n; k++) {   /* rows of V^H: vt[i + k n] */
+                cd p = cm((cd){vt[k * n + i].re, vt[k * n + i].im}, (cd){vt[k * n + j].re, -vt[k * n + j].im});
+                vv.re += p.re; vv.im += p.im;
+            }
+            uu.re -= i == j; vv.re -= i == j;
+            eo += uu.re * uu.re + uu.im * uu.im + vv.re * vv.re + vv.im * vv.im;
+        }
+    return sqrt(e / na) + sqrt(eo);
+}
+
+void t_svd(void)
+{
+    struct h_res rs, rv, rn;
+    h_res_init(&rs, "armral_svd_cf32 (singular values)", "numeric");
+    h_res_init(&rv, "armral_svd_cf32 (vectors: residual)", "numeric");
+    h_res_init(&rn, "armral_svd_cf32_noalloc (singular values)", "numeric");
+    static armral_cmplx_f32_t A[65536], A1[65536], A2[65536], U1[65536], U2[65536], V1[4096], V2[4096];
+    static float S1[256], S2[256];
+    static double ds[256], d1[512], d2[512], dx[512];
+    static uint8_t buf[1 << 20];
+    for (int it = 0; it < 80; it++) {
+        int n = 1 + (int)(h_rnd() % 16), m = n + (int)(h_rnd() % 48);
+        for (int i = 0; i < m * n; i++) { A[i].re = (float)h_gauss(); A[i].im = (float)h_gauss(); }
+        memcpy(A1, A, sizeof(A[0]) * m * n);
+        memcpy(A2, A, sizeof(A[0]) * m * n);
+        armral_status s1 = armral_svd_cf32(true, m, n, A1, S1, U1, V1);
+        armral_status s2 = ref_armral_svd_cf32(true, m, n, A2, S2, U2, V2);
+        if (!h_status(&rs, s1, s2)) { rs.cases++; continue; }
+        dsvd_values(m, n, A, ds);
+        for (int j = 0; j < n; j++) { d1[2 * j] = S1[j]; d2[2 * j] = S2[j]; dx[2 * j] = ds[j]; d1[2 * j + 1] = d2[2 * j + 1] = dx[2 * j + 1] = 0; }
+        h_numeric(&rs, d1, d2, dx, n, 1e-6);
+        double e1 = svd_resid(m, n, A, S1, U1, V1), e2 = svd_resid(m, n, A, S2, U2, V2);
+        rv.cases++;
+        rv.ok += e1 <= 1.25 * e2 || e1 < 1e-5;
+        if (e1 > rv.worst) rv.worst = e1;
+        double prev = 0;
+        if (rv.note[0]) sscanf(rv.note, "ref worst %lf", &prev);
+        snprintf(rv.note, sizeof rv.note, "ref worst %.3g", e2 > prev ? e2 : prev);
+        memcpy(A1, A, sizeof(A[0]) * m * n);
+        armral_svd_cf32_noalloc(false, m, n, A1, S1, NULL, NULL, buf);
+        for (int j = 0; j < n; j++) d1[2 * j] = S1[j];
+        h_numeric(&rn, d1, d2, dx, n, 1e-6);
+    }
+    h_report(&rs); h_report(&rv); h_report(&rn);
+}

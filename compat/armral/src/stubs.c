@@ -409,24 +409,6 @@ armral_status armral_dct_print_plan_f16(armral_dct_plan_t *p)
     return ARMRAL_UNSUPPORTED;
 }
 
-armral_status armral_svd_cf32(bool vect, uint32_t m, uint32_t n, armral_cmplx_f32_t *a, float32_t *s, armral_cmplx_f32_t *u, armral_cmplx_f32_t *vt)
-{
-    (void)vect; (void)m; (void)n; (void)a; (void)s; (void)u; (void)vt;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_svd_cf32_noalloc(bool vect, uint32_t m, uint32_t n, armral_cmplx_f32_t *a, float32_t *s, armral_cmplx_f32_t *u, armral_cmplx_f32_t *vt, void *buffer)
-{
-    (void)vect; (void)m; (void)n; (void)a; (void)s; (void)u; (void)vt; (void)buffer;
-    return ARMRAL_UNSUPPORTED;
-}
-
-uint32_t armral_svd_cf32_noalloc_buffer_size(bool vect, uint32_t m, uint32_t n)
-{
-    (void)vect; (void)m; (void)n;
-    return 0;
-}
-
 armral_status armral_scramble_code_block(const uint8_t *src, const uint8_t *seq, uint32_t num_bits, uint8_t *dst)
 {
     (void)src; (void)seq; (void)num_bits; (void)dst;
