@@ -76,7 +76,7 @@ def mca(lines, cpu):
         f.write('.text\n.Lt:\n' + '\n'.join(lines) + '\n')
         path = f.name
     r = subprocess.run(['llvm-mca', '-mtriple=aarch64', '-mcpu=' + cpu, '-iterations=1',
-                        '-mattr=+aes,+crc,+dotprod,+rcpc', path], capture_output=True, text=True)
+                        '-mattr=+aes,+crc,+dotprod,+rcpc,+lse', '-skip-unsupported-instructions=any', path], capture_output=True, text=True)
     os.unlink(path)
     m = re.search(r'Total Cycles:\s+(\d+)', r.stdout)
     if not m:

@@ -29,6 +29,7 @@ set(_src src/dispatch.c src/radix.c src/sort_api.c src/select_api.c src/search_a
 add_library(dsp_sort_core OBJECT ${_src})
 target_include_directories(dsp_sort_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> PRIVATE src)
 
+include(CheckCCompilerFlag)
 # kern.c once per variant
 add_library(dsp_sort_k0 OBJECT src/kern.c)
 target_compile_definitions(dsp_sort_k0 PRIVATE KVAR=0)
@@ -38,6 +39,12 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND NOT DSP_SORT_SCALAR)
   add_library(dsp_sort_k1 OBJECT src/kern.c)
   target_compile_definitions(dsp_sort_k1 PRIVATE KVAR=1)
   target_compile_options(dsp_sort_k1 PRIVATE -mtune=cortex-a55)
+  check_c_compiler_flag("--param=aarch64-ldp-policy=never" DSP_SORT_HAVE_LDP_POLICY)   # GCC >= 14
+  if(DSP_SORT_HAVE_LDP_POLICY)
+    # Cortex-A55: LDP Q issues as 6 load cycles against 1 per LDR Q
+    target_compile_options(dsp_sort_k1 PRIVATE --param=aarch64-ldp-policy=never)
+    target_compile_options(dsp_sort_core PRIVATE --param=aarch64-ldp-policy=never)
+  endif()
   add_library(dsp_sort_k2 OBJECT src/kern.c)
   target_compile_definitions(dsp_sort_k2 PRIVATE KVAR=2)
   # same ISA as the A55 build (a thread may migrate between core types)
@@ -45,7 +52,6 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND NOT DSP_SORT_SCALAR)
   list(APPEND _kobjs $<TARGET_OBJECTS:dsp_sort_k1> $<TARGET_OBJECTS:dsp_sort_k2>)
   list(APPEND _klibs dsp_sort_k1 dsp_sort_k2)
 endif()
-include(CheckCCompilerFlag)
 check_c_compiler_flag(-fno-stack-protector DSP_SORT_HAVE_NOSSP)
 foreach(t ${_klibs})
   if(DSP_SORT_HAVE_NOSSP AND NOT t STREQUAL dsp_sort_core)

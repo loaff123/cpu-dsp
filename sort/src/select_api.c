@@ -403,14 +403,5 @@ size_t dsp_sort_stream_get_f32(dsp_sort_stream *s, float *val, uint64_t *idx) { 
 /* ---- SCL ---- */
 unsigned dsp_sort_lbest_i32(const int32_t *metric, unsigned n, unsigned L, uint8_t *keep, uint8_t *order)
 {
-    if (n > 64)
-        n = 64;
-    if (L > 32)
-        L = 32;
-    if (L == 0) {
-        if (keep)
-            memset(keep, 0, n);
-        return 0;
-    }
     return dsp_kern_get()->lbest(metric, n, L, keep, order);
 }

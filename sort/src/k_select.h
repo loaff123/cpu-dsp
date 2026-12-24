@@ -84,98 +84,173 @@ static unsigned lbest_slow(const int32_t *m, unsigned n, unsigned L, uint8_t *ke
     return c;
 }
 
+/* n <= 4: ranks by pairwise compares (ties to the lower index). */
+static unsigned lbest_tiny(const int32_t *m, unsigned n, unsigned L, uint8_t *keep, uint8_t *order)
+{
+    unsigned rank[4] = {0, 0, 0, 0};
+    for (unsigned i = 0; i < n; i++)
+        for (unsigned j = i + 1; j < n; j++) {
+            unsigned lt = m[j] < m[i];          /* j before i? */
+            rank[i] += lt;
+            rank[j] += 1 - lt;
+        }
+    unsigned c = L < n ? L : n;
+    for (unsigned j = 0; j < n; j++) {
+        if (keep)
+            keep[j] = rank[j] < c;
+        if (order && rank[j] < c)
+            order[rank[j]] = (uint8_t)j;
+    }
+    return c;
+}
+
+#if KNEON
+static const int32_t lane_ix[64] __attribute__((aligned(16))) = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+    22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
+    43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63};
+
+/* 4R metrics (pads: copies of m[0], masked to INT32_MAX by index >= n).
+ * Keys (m - min) << 6 | j are distinct. Returns 0 if the metric range
+ * needs more than 25 bits (caller takes the slow path). */
+DSP_INLINE unsigned lbest_R(const int32_t *m, unsigned n, unsigned L, uint8_t *keep, uint8_t *order, int R)
+{
+    V4 v[16], k[16];
+#pragma GCC unroll 16
+    for (int i = 0; i < R; i++)
+        v[i] = vld1q_s32(m + 4 * i);
+    /* common case: metrics in [0, 2^25) (SCL path metrics): keys
+     * m << 6 | j directly; otherwise subtract the minimum first */
+    V4 o = v[0];
+#pragma GCC unroll 16
+    for (int i = 1; i < R; i++)
+        o = vorrq_s32(o, v[i]);
+    V4 vlo = vdupq_n_s32(0);
+    if (vmaxvq_u32(vreinterpretq_u32_s32(o)) >> 25) {
+        V4 mn = v[0], mx = v[0];
+#pragma GCC unroll 16
+        for (int i = 1; i < R; i++) {
+            mn = vminq_s32(mn, v[i]);
+            mx = vmaxq_s32(mx, v[i]);
+        }
+        int32_t lo = vminvq_s32(mn), hi = vmaxvq_s32(mx);
+        if ((int64_t)hi - lo >= (1 << 25))
+            return 0;
+        vlo = vdupq_n_s32(lo);
+    }
+    V4 vn = vdupq_n_s32((int32_t)n), pad = vdupq_n_s32(INT32_MAX);
+#pragma GCC unroll 16
+    for (int i = 0; i < R; i++) {
+        V4 ix = vld1q_s32(lane_ix + 4 * i);
+        k[i] = vsliq_n_s32(ix, vsubq_s32(v[i], vlo), 6);
+        if ((unsigned)(4 * i + 4) > n)
+            k[i] = vbslq_s32(vcgeq_s32(ix, vn), pad, k[i]);
+        v[i] = k[i];
+    }
+    unsigned c = L < n ? L : n;
+    int32_t thr;
+    if (!order && 2 * R == (int)c) {
+        /* L-best of 2L: the column merge leaves sorted runs P (lanes 0,1)
+         * and Q (lanes 2,3) of L keys; the L smallest are min(P[i],
+         * Q[L-1-i]), the threshold is their maximum */
+        REV4_DECL;
+        colsort(v, R);
+        colmerge(v, R);
+        V4 t = vminq_s32(v[0], REV4(v[R - 1]));
+#pragma GCC unroll 8
+        for (int j = 1; j < R / 2; j++)
+            t = vmaxq_s32(t, vminq_s32(v[j], REV4(v[R - 1 - j])));
+        thr = vmaxvq_s32(t);
+    } else {
+        V4 x[16];
+        int32_t buf[64] __attribute__((aligned(16)));
+        net_core(v, R, x);
+#pragma GCC unroll 8
+        for (int i = 0; i < R / 2; i++) {
+            int32x4x2_t w = {{x[2 * i], x[2 * i + 1]}};
+            vst2q_s32(buf + 8 * i, w);
+        }
+        thr = buf[c - 1];
+        if (order)
+            for (unsigned i = 0; i < c; i++)
+                order[i] = (uint8_t)(buf[i] & 63);
+    }
+    if (keep) {
+        V4 T = vdupq_n_s32(thr);
+        uint8_t kb[64] __attribute__((aligned(16)));
+        const uint8x16_t one = vdupq_n_u8(1);
+#pragma GCC unroll 4
+        for (int i = 0; i < R; i += 4) {
+            uint16x8_t a = vcombine_u16(vmovn_u32(vcleq_s32(k[i], T)), vmovn_u32(vcleq_s32(i + 1 < R ? k[i + 1] : pad, T)));
+            uint16x8_t b = vcombine_u16(vmovn_u32(vcleq_s32(i + 2 < R ? k[i + 2] : pad, T)), vmovn_u32(vcleq_s32(i + 3 < R ? k[i + 3] : pad, T)));
+            uint8x16_t r = vandq_u8(vcombine_u8(vmovn_u16(a), vmovn_u16(b)), one);
+            if (n >= (unsigned)(4 * i + 16))
+                vst1q_u8(keep + 4 * i, r);
+            else
+                vst1q_u8(kb + 4 * i, r);
+        }
+        if (n & 15)
+            for (unsigned j = n & ~15u; j < n; j++)
+                keep[j] = kb[j];
+    }
+    return c;
+}
+#endif
+
 static unsigned K(lbest)(const int32_t *m, unsigned n, unsigned L, uint8_t *keep, uint8_t *order)
 {
+    n = n > 64 ? 64 : n;
+    L = L > 32 ? 32 : L;
     if (n == 0)
         return 0;
+    if (L == 0) {
+        if (keep)
+            memset(keep, 0, n);
+        return 0;
+    }
     if (L >= n && !order) {
         if (keep)
             memset(keep, 1, n);
         return n;
     }
+    if (n <= 4)
+        return lbest_tiny(m, n, L, keep, order);
+#if KNEON
+    {
+        const int32_t *src = m;
+        int32_t buf[64] __attribute__((aligned(16)));
+        unsigned R = n <= 8 ? 2 : n <= 16 ? 4 : n <= 32 ? 8 : 16;
+        if (n != 4 * R) {
+            V4 f = vdupq_n_s32(m[0]);
+            for (unsigned i = 0; i < R; i++)
+                vst1q_s32(buf + 4 * i, f);
+            unsigned j = 0;
+            for (; j + 4 <= n; j += 4)
+                vst1q_s32(buf + j, vld1q_s32(m + j));
+            if (j < n)
+                vst1q_s32(buf + n - 4, vld1q_s32(m + n - 4));
+            src = buf;
+        }
+        unsigned r;
+        switch (R) {
+        case 2: r = lbest_R(src, n, L, keep, order, 2); break;
+        case 4: r = lbest_R(src, n, L, keep, order, 4); break;
+        case 8: r = lbest_R(src, n, L, keep, order, 8); break;
+        default: r = lbest_R(src, n, L, keep, order, 16); break;
+        }
+        if (r)
+            return r;
+        return lbest_slow(m, n, L, keep, order);
+    }
+#else
     int32_t mn = m[0], mx = m[0];
     for (unsigned j = 1; j < n; j++) {
         mn = m[j] < mn ? m[j] : mn;
         mx = m[j] > mx ? m[j] : mx;
     }
-    /* keys (m - min) << 6 | j are distinct and fit in 31 bits */
     if ((int64_t)mx - mn >= (1 << 25))
         return lbest_slow(m, n, L, keep, order);
     unsigned c = L < n ? L : n;
-#if KNEON
-    int R = n <= 8 ? 2 : n <= 16 ? 4 : n <= 32 ? 8 : 16;
-    V4 v[16];
-    {
-        static const int32_t ix[64] = {
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-            22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
-            43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63};
-        V4 vmn = vdupq_n_s32(mn), pad = vdupq_n_s32(INT32_MAX);
-        unsigned full = n / 4;
-        for (int i = 0; i < R; i++) {
-            if ((unsigned)i < full) {
-                v[i] = vsliq_n_s32(vld1q_s32(ix + 4 * i), vsubq_s32(vld1q_s32(m + 4 * i), vmn), 6);
-            } else if ((unsigned)i == full && (n & 3)) {
-                int32_t t[4];
-                for (unsigned j = 0; j < 4; j++)
-                    t[j] = 4 * full + j < n ? (int32_t)((uint32_t)(m[4 * full + j] - mn) << 6 | (4 * full + j)) : INT32_MAX;
-                v[i] = vld1q_s32(t);
-            } else {
-                v[i] = pad;
-            }
-        }
-    }
-    int32_t thr;
-    if (!order && (unsigned)(2 * R) == c && n <= 4 * (unsigned)R) {
-        /* L-best of 2L: after the column merge, P (lanes 0,1) and Q (lanes
-         * 2,3) are sorted runs of L keys; the L smallest are min(P[i],
-         * Q[L-1-i]) (bitonic split), the threshold their maximum. */
-        REV4_DECL;
-        V4 keys[16];
-        for (int i = 0; i < R; i++)
-            keys[i] = v[i];
-        switch (R) {
-        case 2: colsort(v, 2); colmerge(v, 2); break;
-        case 4: colsort(v, 4); colmerge(v, 4); break;
-        case 8: colsort(v, 8); colmerge(v, 8); break;
-        default: colsort(v, 16); colmerge(v, 16); break;
-        }
-        V4 t = vminq_s32(v[0], REV4(v[R - 1]));
-        for (int j = 1; j < R / 2; j++)
-            t = vmaxq_s32(t, vminq_s32(v[j], REV4(v[R - 1 - j])));
-        thr = vmaxvq_s32(t);
-        if (keep) {
-            V4 T = vdupq_n_s32(thr);
-            for (unsigned i = 0; i < (n + 3) / 4; i++) {
-                uint32x4_t le = vcleq_s32(keys[i], T);
-                uint16x4_t h = vmovn_u32(le);
-                uint8x8_t bb = vand_u8(vmovn_u16(vcombine_u16(h, h)), vdup_n_u8(1));
-                if (4 * i + 4 <= n) {
-                    vst1_lane_u32((uint32_t *)(void *)(keep + 4 * i), vreinterpret_u32_u8(bb), 0);
-                } else {
-                    for (unsigned j = 4 * i; j < n; j++) {
-                        int32_t kj = (int32_t)((uint32_t)(m[j] - mn) << 6 | j);
-                        keep[j] = kj <= thr;
-                    }
-                }
-            }
-        }
-        return c;
-    }
-    /* general: full network sort of the keys */
-    int32_t s[64];
-    for (int i = 0; i < R; i++)
-        vst1q_s32(s + 4 * i, v[i]);
-    netsort32(s, (size_t)(4 * R));
-    thr = s[c - 1];
-    if (keep)
-        for (unsigned j = 0; j < n; j++)
-            keep[j] = (int32_t)((uint32_t)(m[j] - mn) << 6 | j) <= thr;
-    if (order)
-        for (unsigned i = 0; i < c; i++)
-            order[i] = (uint8_t)(s[i] & 63);
-    return c;
-#else
     int32_t s[64];
     for (unsigned j = 0; j < n; j++)
         s[j] = (int32_t)((uint32_t)(m[j] - mn) << 6 | j);

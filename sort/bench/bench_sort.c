@@ -127,42 +127,49 @@ int main(int argc, char **argv)
         dsp_sort_i32(i32 + n, n, 0, tmp);
     }
     (void)dsp_sort_variant();          /* one-time CPU detection outside the region */
+    static const char *const names[] = {"sort_i32", "qs_i32", "radix_i32", "sort_f32", "sort_i32_desc", "sort_i64", "qs_i64", "sort_i16", "pairs_i32_u32", "argsort_i32", "topk_i32", "topk_f32", "topk_i16", "nth_i32", "median_f32", "lbest", "lbest_order", "polar_keep8", "argmax_i32", "argmax_i16", "argmax_f32", "peaks_f32", "count_f32", "bound", "bound_batch", "btree", "btree_batch", "merge_i32"};
+    int opc = -1;
+    for (int i = 0; i < (int)(sizeof names / sizeof *names); i++)
+        if (!strcmp(op, names[i]))
+            opc = i;
+    if (opc < 0) {
+        fprintf(stderr, "unknown op %s\n", op);
+        return 2;
+    }
     double t0 = now();
     trace_begin();
 #define EACH for (size_t r = 0; r < reps; r++)
-    if (!strcmp(op, "sort_i32")) EACH dsp_sort_i32(i32 + r * n, n, 0, tmp);
-    else if (!strcmp(op, "qs_i32")) EACH dsp_kern_get()->sort32(i32 + r * n, n);
-    else if (!strcmp(op, "radix_i32")) EACH dsp_radix32((uint32_t *)i32 + r * n, n, tmp);
-    else if (!strcmp(op, "sort_f32")) EACH dsp_sort_f32(f32 + r * n, n, 0, tmp);
-    else if (!strcmp(op, "sort_i32_desc")) EACH dsp_sort_i32(i32 + r * n, n, DSP_SORT_DESC, tmp);
-    else if (!strcmp(op, "sort_i64")) EACH dsp_sort_i64(i64 + r * n, n, 0, tmp);
-    else if (!strcmp(op, "qs_i64")) EACH dsp_kern_get()->sort64(i64 + r * n, n);
-    else if (!strcmp(op, "sort_i16")) EACH dsp_sort_i16(i16 + r * n, n, 0, tmp);
-    else if (!strcmp(op, "pairs_i32_u32")) EACH dsp_sort_pairs_i32_u32(i32 + r * n, ix + r * n, n, 0, tmp);
-    else if (!strcmp(op, "argsort_i32")) EACH dsp_sort_argsort_i32(i32 + r * n, ix, n, 0, tmp);
-    else if (!strcmp(op, "topk_i32")) EACH sink += dsp_sort_topk_i32(i32 + r * n, n, K, DSP_SORT_DESC, NULL, ix);
-    else if (!strcmp(op, "topk_f32")) EACH sink += dsp_sort_topk_f32(f32 + r * n, n, K, DSP_SORT_DESC, NULL, ix);
-    else if (!strcmp(op, "topk_i16")) EACH sink += dsp_sort_topk_i16(i16 + r * n, n, K, DSP_SORT_DESC, NULL, ix);
-    else if (!strcmp(op, "nth_i32")) EACH sink += (size_t)dsp_sort_nth_i32(i32 + r * n, n, n / 2, 0);
-    else if (!strcmp(op, "median_f32")) EACH sink += (size_t)dsp_sort_median_f32(f32 + r * n, n, tmp);
-    else if (!strcmp(op, "lbest")) EACH sink += dsp_sort_lbest_i32(i32 + r * n, (unsigned)n, L, keep, NULL);
-    else if (!strcmp(op, "lbest_order")) EACH sink += dsp_sort_lbest_i32(i32 + r * n, (unsigned)n, L, keep, ord);
+    switch (opc) {
+    case 0: EACH dsp_sort_i32(i32 + r * n, n, 0, tmp); break;
+    case 1: EACH dsp_kern_get()->sort32(i32 + r * n, n); break;
+    case 2: EACH dsp_radix32((uint32_t *)i32 + r * n, n, tmp); break;
+    case 3: EACH dsp_sort_f32(f32 + r * n, n, 0, tmp); break;
+    case 4: EACH dsp_sort_i32(i32 + r * n, n, DSP_SORT_DESC, tmp); break;
+    case 5: EACH dsp_sort_i64(i64 + r * n, n, 0, tmp); break;
+    case 6: EACH dsp_kern_get()->sort64(i64 + r * n, n); break;
+    case 7: EACH dsp_sort_i16(i16 + r * n, n, 0, tmp); break;
+    case 8: EACH dsp_sort_pairs_i32_u32(i32 + r * n, ix + r * n, n, 0, tmp); break;
+    case 9: EACH dsp_sort_argsort_i32(i32 + r * n, ix, n, 0, tmp); break;
+    case 10: EACH sink += dsp_sort_topk_i32(i32 + r * n, n, K, DSP_SORT_DESC, NULL, ix); break;
+    case 11: EACH sink += dsp_sort_topk_f32(f32 + r * n, n, K, DSP_SORT_DESC, NULL, ix); break;
+    case 12: EACH sink += dsp_sort_topk_i16(i16 + r * n, n, K, DSP_SORT_DESC, NULL, ix); break;
+    case 13: EACH sink += (size_t)dsp_sort_nth_i32(i32 + r * n, n, n / 2, 0); break;
+    case 14: EACH sink += (size_t)dsp_sort_median_f32(f32 + r * n, n, tmp); break;
+    case 15: EACH sink += dsp_sort_lbest_i32(i32 + r * n, (unsigned)n, L, keep, NULL); break;
+    case 16: EACH sink += dsp_sort_lbest_i32(i32 + r * n, (unsigned)n, L, keep, ord); break;
 #if DSP_ARM
-    else if (!strcmp(op, "polar_keep8")) EACH polar_keep8(i32 + r * n, keep, (int)L);
+    case 17: EACH polar_keep8(i32 + r * n, keep, (int)L); break;
 #endif
-    else if (!strcmp(op, "argmax_i32")) EACH sink += dsp_search_argmax_i32(i32 + r * n, n);
-    else if (!strcmp(op, "argmax_i16")) EACH sink += dsp_search_argmax_i16(i16 + r * n, n);
-    else if (!strcmp(op, "argmax_f32")) EACH sink += dsp_search_argmax_f32(f32 + r * n, n);
-    else if (!strcmp(op, "peaks_f32")) EACH sink += dsp_search_peaks_f32(f32 + r * n, n, 30000.0f, 8, 0, ix, 64);
-    else if (!strcmp(op, "count_f32")) EACH sink += dsp_search_count_gt_f32(f32 + r * n, n, 0.0f);
-    else if (!strcmp(op, "bound")) EACH sink += dsp_search_lower_bound_i32(i32, n, (int32_t)ix[r]);
-    else if (!strcmp(op, "bound_batch")) dsp_search_lower_bound_batch_i32(i32, n, (int32_t *)ix, reps, ix + reps);
-    else if (!strcmp(op, "btree")) EACH sink += dsp_search_btree_lower_bound(tree, (int32_t)ix[r]);
-    else if (!strcmp(op, "btree_batch")) dsp_search_btree_lower_bound_batch(tree, (int32_t *)ix, reps, ix + reps);
-    else if (!strcmp(op, "merge_i32")) EACH dsp_sort_merge_i32(i32, n, i32 + n, n, (int32_t *)tmp);
-    else {
-        fprintf(stderr, "unknown op %s\n", op);
-        return 2;
+    case 18: EACH sink += dsp_search_argmax_i32(i32 + r * n, n); break;
+    case 19: EACH sink += dsp_search_argmax_i16(i16 + r * n, n); break;
+    case 20: EACH sink += dsp_search_argmax_f32(f32 + r * n, n); break;
+    case 21: EACH sink += dsp_search_peaks_f32(f32 + r * n, n, 30000.0f, 8, 0, ix, 64); break;
+    case 22: EACH sink += dsp_search_count_gt_f32(f32 + r * n, n, 0.0f); break;
+    case 23: EACH sink += dsp_search_lower_bound_i32(i32, n, (int32_t)ix[r]); break;
+    case 24: dsp_search_lower_bound_batch_i32(i32, n, (int32_t *)ix, reps, ix + reps); break;
+    case 25: EACH sink += dsp_search_btree_lower_bound(tree, (int32_t)ix[r]); break;
+    case 26: dsp_search_btree_lower_bound_batch(tree, (int32_t *)ix, reps, ix + reps); break;
+    case 27: EACH dsp_sort_merge_i32(i32, n, i32 + n, n, (int32_t *)tmp); break;
     }
     trace_end();
     double t1 = now();
