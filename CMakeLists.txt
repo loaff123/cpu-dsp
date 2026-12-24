@@ -144,6 +144,12 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CPUFEC_HAVE_LDP_POLICY)
   set_source_files_properties(src/crc.c src/bits.c src/uci_small.c PROPERTIES
                               COMPILE_OPTIONS "--param=aarch64-ldp-policy=never")
 endif()
+
+# cpu-dsp FFT library (fft/), built with the rest when present
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/fft/CMakeLists.txt)
+  add_subdirectory(fft)
+endif()
 if(NOT DEFINED CPUDSP_ARMRAL_COMPAT OR CPUDSP_ARMRAL_COMPAT)   # ArmRAL-compatible API
   add_subdirectory(compat/armral)
+endif()
 endif()
