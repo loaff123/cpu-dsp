@@ -1,0 +1,174 @@
+/* Benchmark driver for instruction-trace cycle estimates (tools/mca_trace.py)
+ * and for wall-clock timing on real hardware.
+ *
+ *   bench_sort <op> <n> [reps] [dist]     traced region: reps calls on fresh copies
+ *   bench_sort time <op> <n> [reps] [dist] wall clock, ns per call
+ *
+ * The region between trace_begin() and trace_end() contains only the calls
+ * (inputs are prepared before). dist: rand (default), small, sorted, few. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "dsp/sort.h"
+#include "internal.h"
+
+__attribute__((noinline)) void trace_begin(void) { __asm__ volatile(""); }
+__attribute__((noinline)) void trace_end(void) { __asm__ volatile(""); }
+
+static uint64_t rs = 0x9e3779b97f4a7c15ull;
+static uint64_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return rs; }
+
+static uint64_t gen1(const char *dist, size_t i, size_t n)
+{
+    uint64_t r = rnd();
+    if (!strcmp(dist, "small")) return r % 64;
+    if (!strcmp(dist, "sorted")) return i;
+    if (!strcmp(dist, "few")) return r % 4;
+    (void)n;
+    return r;
+}
+
+/* polar decoder L-best (cpu-fec src/polar_dec.c keep8), as a baseline */
+#if DSP_ARM
+#include <arm_neon.h>
+static inline void cx(int32x4_t *a, int32x4_t *b) { int32x4_t t = vminq_s32(*a, *b); *b = vmaxq_s32(*a, *b); *a = t; }
+static inline int32x4_t rev4(int32x4_t v) { v = vrev64q_s32(v); return vextq_s32(v, v, 2); }
+static inline void merge44(int32x4_t x, int32x4_t y, int32x4_t *lo, int32x4_t *hi)
+{
+    int32x4_t yr = rev4(y);
+    int32x4_t l = vminq_s32(x, yr), h = vmaxq_s32(x, yr);
+    int64x2_t l6 = vreinterpretq_s64_s32(l), h6 = vreinterpretq_s64_s32(h);
+    int32x4_t p = vreinterpretq_s32_s64(vzip1q_s64(l6, h6)), q = vreinterpretq_s32_s64(vzip2q_s64(l6, h6));
+    int32x4_t mn = vminq_s32(p, q), mx = vmaxq_s32(p, q);
+    int32x4_t p2 = vtrn1q_s32(mn, mx), q2 = vtrn2q_s32(mn, mx);
+    int32x4_t a = vminq_s32(p2, q2), b = vmaxq_s32(p2, q2);
+    *lo = vzip1q_s32(a, b);
+    *hi = vzip2q_s32(a, b);
+}
+__attribute__((noinline)) static void polar_keep8(const int32_t *cand, uint8_t *keep, int L)
+{
+    static const int32_t ix[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+    int32x4_t k0 = vsliq_n_s32(vld1q_s32(ix), vld1q_s32(cand), 6);
+    int32x4_t k1 = vsliq_n_s32(vld1q_s32(ix + 4), vld1q_s32(cand + 4), 6);
+    int32x4_t k2 = vsliq_n_s32(vld1q_s32(ix + 8), vld1q_s32(cand + 8), 6);
+    int32x4_t k3 = vsliq_n_s32(vld1q_s32(ix + 12), vld1q_s32(cand + 12), 6);
+    int32x4_t v0 = k0, v1 = k1, v2 = k2, v3 = k3;
+    cx(&v0, &v1); cx(&v2, &v3); cx(&v0, &v2); cx(&v1, &v3); cx(&v1, &v2);
+    int32x4_t t0 = vtrn1q_s32(v0, v1), t1 = vtrn2q_s32(v0, v1), t2 = vtrn1q_s32(v2, v3), t3 = vtrn2q_s32(v2, v3);
+#define TRN64(f, a, b) vreinterpretq_s32_s64(f(vreinterpretq_s64_s32(a), vreinterpretq_s64_s32(b)))
+    int32x4_t r0 = TRN64(vtrn1q_s64, t0, t2), r1 = TRN64(vtrn1q_s64, t1, t3);
+    int32x4_t r2 = TRN64(vtrn2q_s64, t0, t2), r3 = TRN64(vtrn2q_s64, t1, t3);
+    int32x4_t alo, ahi, blo, bhi;
+    merge44(r0, r1, &alo, &ahi);
+    merge44(r2, r3, &blo, &bhi);
+    int32x4_t m = L == 8 ? vmaxq_s32(vminq_s32(alo, rev4(bhi)), vminq_s32(ahi, rev4(blo))) : vminq_s32(alo, rev4(blo));
+    int32x4_t thr = vdupq_n_s32(vmaxvq_s32(m));
+    uint16x8_t c01 = vcombine_u16(vmovn_u32(vcleq_s32(k0, thr)), vmovn_u32(vcleq_s32(k1, thr)));
+    uint16x8_t c23 = vcombine_u16(vmovn_u32(vcleq_s32(k2, thr)), vmovn_u32(vcleq_s32(k3, thr)));
+    vst1q_u8(keep, vandq_u8(vcombine_u8(vmovn_u16(c01), vmovn_u16(c23)), vdupq_n_u8(1)));
+}
+#endif
+
+static double now(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1e9 + t.tv_nsec;
+}
+
+int main(int argc, char **argv)
+{
+    int timing = argc > 1 && !strcmp(argv[1], "time");
+    if (timing) { argv++; argc--; }
+    if (argc < 3) {
+        fprintf(stderr, "usage: bench_sort [time] op n [reps] [dist]\n");
+        return 2;
+    }
+    const char *op = argv[1];
+    size_t n = strtoul(argv[2], 0, 0), reps = argc > 3 ? strtoul(argv[3], 0, 0) : 1;
+    const char *dist = argc > 4 ? argv[4] : "rand";
+    size_t total = n * reps;
+    uint64_t *w = malloc(total * 8 + 64);
+    for (size_t i = 0; i < total; i++)
+        w[i] = gen1(dist, i % n, n);
+    void *buf = malloc(total * 8 + 64), *tmp = malloc(dsp_sort_tmp_bytes(n, 8, 8));
+    uint32_t *ix = malloc(total * 4 + 64);
+    int32_t *i32 = buf; int64_t *i64 = buf; int16_t *i16 = buf; float *f32 = buf;
+    uint8_t keep[64], ord[64];
+    size_t sink = 0;
+    int is64 = !strncmp(op, "sort_i64", 8) || !strncmp(op, "sort_f64", 8) || !strcmp(op, "qs_i64");
+    for (size_t i = 0; i < total; i++) {
+        if (is64) i64[i] = (int64_t)w[i];
+        else if (!strncmp(op, "sort_i16", 8) || !strncmp(op, "topk_i16", 8) || !strcmp(op, "argmax_i16")) i16[i] = (int16_t)w[i];
+        else if (strstr(op, "f32")) f32[i] = (float)(int32_t)w[i] * (1.0f / 65536);
+        else i32[i] = (int32_t)w[i];
+    }
+    if (!strcmp(op, "lbest") || !strcmp(op, "polar_keep8") || !strcmp(op, "lbest_order"))
+        for (size_t i = 0; i < total; i++)
+            i32[i] = (int32_t)(w[i] % 200000);
+    if (!strncmp(op, "bound", 5) || !strncmp(op, "btree", 5)) {
+        /* n sorted keys, reps queries */
+        for (size_t i = 0; i < n; i++)
+            i32[i] = (int32_t)(3 * i);
+        for (size_t i = 0; i < reps; i++)
+            ix[i] = (uint32_t)(w[i] % (3 * n + 3));
+    }
+    void *bt = NULL;
+    dsp_search_btree *tree = NULL;
+    if (!strncmp(op, "btree", 5)) {
+        bt = malloc(dsp_search_btree_bytes(n));
+        tree = dsp_search_btree_build(bt, i32, n);
+    }
+    unsigned L = (unsigned)(getenv("L") ? atoi(getenv("L")) : 8);
+    size_t K = getenv("K") ? strtoul(getenv("K"), 0, 0) : 16;
+    if (!strcmp(op, "merge_i32")) {    /* two sorted halves of n each (reps >= 2) */
+        dsp_sort_i32(i32, n, 0, tmp);
+        dsp_sort_i32(i32 + n, n, 0, tmp);
+    }
+    double t0 = now();
+    trace_begin();
+#define EACH for (size_t r = 0; r < reps; r++)
+    if (!strcmp(op, "sort_i32")) EACH dsp_sort_i32(i32 + r * n, n, 0, tmp);
+    else if (!strcmp(op, "qs_i32")) EACH dsp_kern_get()->sort32(i32 + r * n, n);
+    else if (!strcmp(op, "radix_i32")) EACH dsp_radix32((uint32_t *)i32 + r * n, n, tmp);
+    else if (!strcmp(op, "sort_f32")) EACH dsp_sort_f32(f32 + r * n, n, 0, tmp);
+    else if (!strcmp(op, "sort_i32_desc")) EACH dsp_sort_i32(i32 + r * n, n, DSP_SORT_DESC, tmp);
+    else if (!strcmp(op, "sort_i64")) EACH dsp_sort_i64(i64 + r * n, n, 0, tmp);
+    else if (!strcmp(op, "qs_i64")) EACH dsp_kern_get()->sort64(i64 + r * n, n);
+    else if (!strcmp(op, "sort_i16")) EACH dsp_sort_i16(i16 + r * n, n, 0, tmp);
+    else if (!strcmp(op, "pairs_i32_u32")) EACH dsp_sort_pairs_i32_u32(i32 + r * n, ix + r * n, n, 0, tmp);
+    else if (!strcmp(op, "argsort_i32")) EACH dsp_sort_argsort_i32(i32 + r * n, ix, n, 0, tmp);
+    else if (!strcmp(op, "topk_i32")) EACH sink += dsp_sort_topk_i32(i32 + r * n, n, K, DSP_SORT_DESC, NULL, ix);
+    else if (!strcmp(op, "topk_f32")) EACH sink += dsp_sort_topk_f32(f32 + r * n, n, K, DSP_SORT_DESC, NULL, ix);
+    else if (!strcmp(op, "topk_i16")) EACH sink += dsp_sort_topk_i16(i16 + r * n, n, K, DSP_SORT_DESC, NULL, ix);
+    else if (!strcmp(op, "nth_i32")) EACH sink += (size_t)dsp_sort_nth_i32(i32 + r * n, n, n / 2, 0);
+    else if (!strcmp(op, "median_f32")) EACH sink += (size_t)dsp_sort_median_f32(f32 + r * n, n, tmp);
+    else if (!strcmp(op, "lbest")) EACH sink += dsp_sort_lbest_i32(i32 + r * n, (unsigned)n, L, keep, NULL);
+    else if (!strcmp(op, "lbest_order")) EACH sink += dsp_sort_lbest_i32(i32 + r * n, (unsigned)n, L, keep, ord);
+#if DSP_ARM
+    else if (!strcmp(op, "polar_keep8")) EACH polar_keep8(i32 + r * n, keep, (int)L);
+#endif
+    else if (!strcmp(op, "argmax_i32")) EACH sink += dsp_search_argmax_i32(i32 + r * n, n);
+    else if (!strcmp(op, "argmax_i16")) EACH sink += dsp_search_argmax_i16(i16 + r * n, n);
+    else if (!strcmp(op, "argmax_f32")) EACH sink += dsp_search_argmax_f32(f32 + r * n, n);
+    else if (!strcmp(op, "peaks_f32")) EACH sink += dsp_search_peaks_f32(f32 + r * n, n, 30000.0f, 8, 0, ix, 64);
+    else if (!strcmp(op, "count_f32")) EACH sink += dsp_search_count_gt_f32(f32 + r * n, n, 0.0f);
+    else if (!strcmp(op, "bound")) EACH sink += dsp_search_lower_bound_i32(i32, n, (int32_t)ix[r]);
+    else if (!strcmp(op, "bound_batch")) dsp_search_lower_bound_batch_i32(i32, n, (int32_t *)ix, reps, ix + reps);
+    else if (!strcmp(op, "btree")) EACH sink += dsp_search_btree_lower_bound(tree, (int32_t)ix[r]);
+    else if (!strcmp(op, "btree_batch")) dsp_search_btree_lower_bound_batch(tree, (int32_t *)ix, reps, ix + reps);
+    else if (!strcmp(op, "merge_i32")) EACH dsp_sort_merge_i32(i32, n, i32 + n, n, (int32_t *)tmp);
+    else {
+        fprintf(stderr, "unknown op %s\n", op);
+        return 2;
+    }
+    trace_end();
+    double t1 = now();
+    if (timing)
+        printf("%s n=%zu reps=%zu: %.1f ns/call\n", op, n, reps, (t1 - t0) / (double)reps);
+    if (sink == 12345)
+        printf("%zu\n", sink);
+    free(w); free(buf); free(tmp); free(ix); free(bt);
+    return 0;
+}

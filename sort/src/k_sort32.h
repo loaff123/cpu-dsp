@@ -1,0 +1,484 @@
+/* int32 sorting kernels: in-register sorting networks (2..64 keys) and an
+ * in-place vectorized quicksort; included by kern.c once per variant.
+ *
+ * Network structure for R = 2, 4, 8, 16 registers (N = 4R keys):
+ *  1. column sort: an optimal R-input network across registers (min/max
+ *     on whole registers) sorts the four lanes as columns of R keys;
+ *  2. column merge: lanes 0+1 and lanes 2+3 are merged without leaving
+ *     the column layout: the flip step pairs register j with the lane-
+ *     swapped (rev64) register R-1-j, trn1/trn2 put the low and high
+ *     halves in lanes 0/1 (2/3), and the half-cleaners are again whole-
+ *     register min/max. Result: two sorted runs of 2R keys, P in lanes
+ *     0,1 and Q in lanes 2,3, column-major;
+ *  3. 4x4 transposes turn P and Q into row layout (4 consecutive keys per
+ *     register);
+ *  4. one bitonic merge of P and reversed Q: register-level levels down to
+ *     distance 4, then distances 2 and 1 inside register pairs (trn), and
+ *     the final interleave is done by st2 on the way to memory.
+ * 64 keys: 120 + 104 + 32 + 136 = 392 NEON ops (A55: 1/cycle).
+ */
+
+#if KNEON
+typedef int32x4_t V4;
+
+#define CE4(a, b) do { V4 t_ = vminq_s32(a, b); (b) = vmaxq_s32(a, b); (a) = t_; } while (0)
+
+static const uint8_t rev4_idx[16] = {12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3};
+
+/* Full lane reversal. A55: one TBL (1 cycle); A78: TBL costs 1.5 cycles of
+ * one pipe there, rev64 + ext are 0.5 each. */
+#if KA55
+#define REV4_DECL const uint8x16_t ridx_ = vld1q_u8(rev4_idx)
+#define REV4(v) vreinterpretq_s32_u8(vqtbl1q_u8(vreinterpretq_u8_s32(v), ridx_))
+#else
+#define REV4_DECL do { } while (0)
+DSP_INLINE V4 rev4_(V4 v) { v = vrev64q_s32(v); return vextq_s32(v, v, 2); }
+#define REV4(v) rev4_(v)
+#endif
+
+#define TRN64A(a, b) vreinterpretq_s32_s64(vtrn1q_s64(vreinterpretq_s64_s32(a), vreinterpretq_s64_s32(b)))
+#define TRN64B(a, b) vreinterpretq_s32_s64(vtrn2q_s64(vreinterpretq_s64_s32(a), vreinterpretq_s64_s32(b)))
+
+/* 1. optimal column networks */
+DSP_INLINE void colsort(V4 *v, int R)
+{
+    if (R == 2) {
+        CE4(v[0], v[1]);
+    } else if (R == 4) {
+        CE4(v[0], v[1]); CE4(v[2], v[3]); CE4(v[0], v[2]); CE4(v[1], v[3]); CE4(v[1], v[2]);
+    } else if (R == 8) {
+        CE4(v[0], v[2]); CE4(v[1], v[3]); CE4(v[4], v[6]); CE4(v[5], v[7]);
+        CE4(v[0], v[4]); CE4(v[1], v[5]); CE4(v[2], v[6]); CE4(v[3], v[7]);
+        CE4(v[0], v[1]); CE4(v[2], v[3]); CE4(v[4], v[5]); CE4(v[6], v[7]);
+        CE4(v[2], v[4]); CE4(v[3], v[5]);
+        CE4(v[1], v[4]); CE4(v[3], v[6]);
+        CE4(v[1], v[2]); CE4(v[3], v[4]); CE4(v[5], v[6]);
+    } else {
+        CE4(v[0], v[13]); CE4(v[1], v[12]); CE4(v[2], v[15]); CE4(v[3], v[14]);
+        CE4(v[4], v[8]); CE4(v[5], v[6]); CE4(v[7], v[11]); CE4(v[9], v[10]);
+        CE4(v[0], v[5]); CE4(v[1], v[7]); CE4(v[2], v[9]); CE4(v[3], v[4]);
+        CE4(v[6], v[13]); CE4(v[8], v[14]); CE4(v[10], v[15]); CE4(v[11], v[12]);
+        CE4(v[0], v[1]); CE4(v[2], v[3]); CE4(v[4], v[5]); CE4(v[6], v[8]);
+        CE4(v[7], v[9]); CE4(v[10], v[11]); CE4(v[12], v[13]); CE4(v[14], v[15]);
+        CE4(v[0], v[2]); CE4(v[1], v[3]); CE4(v[4], v[10]); CE4(v[5], v[11]);
+        CE4(v[6], v[7]); CE4(v[8], v[9]); CE4(v[12], v[14]); CE4(v[13], v[15]);
+        CE4(v[1], v[2]); CE4(v[3], v[12]); CE4(v[4], v[6]); CE4(v[5], v[7]);
+        CE4(v[8], v[10]); CE4(v[9], v[11]); CE4(v[13], v[14]);
+        CE4(v[1], v[4]); CE4(v[2], v[6]); CE4(v[5], v[8]); CE4(v[7], v[10]);
+        CE4(v[9], v[13]); CE4(v[11], v[14]);
+        CE4(v[2], v[4]); CE4(v[3], v[6]); CE4(v[9], v[12]); CE4(v[11], v[13]);
+        CE4(v[3], v[5]); CE4(v[6], v[8]); CE4(v[7], v[9]); CE4(v[10], v[12]);
+        CE4(v[3], v[4]); CE4(v[5], v[6]); CE4(v[7], v[8]); CE4(v[9], v[10]);
+        CE4(v[11], v[12]);
+        CE4(v[6], v[7]); CE4(v[8], v[9]);
+    }
+}
+
+/* 2. merge columns 0+1 and 2+3 in column layout */
+DSP_INLINE void colmerge(V4 *v, int R)
+{
+#pragma GCC unroll 16
+    for (int j = 0; j < R / 2; j++) {
+        V4 t = vrev64q_s32(v[R - 1 - j]);
+        V4 m = vminq_s32(v[j], t), M = vmaxq_s32(v[j], t);
+        v[j] = vtrn1q_s32(m, M);
+        v[R - 1 - j] = vtrn2q_s32(m, M);
+    }
+#pragma GCC unroll 16
+    for (int d = R / 2; d >= 1; d >>= 1)
+#pragma GCC unroll 16
+        for (int i = 0; i < R; i++)
+            if (!(i & d))
+                CE4(v[i], v[i + d]);
+}
+
+/* 3. column layout -> rows: P[0..R/2-1], Q[0..R/2-1] */
+DSP_INLINE void torows(V4 *v, int R, V4 *P, V4 *Q)
+{
+    if (R == 2) {
+#if KA55
+        P[0] = vzip1q_s32(v[0], v[1]);
+        Q[0] = vzip2q_s32(v[0], v[1]);
+#else
+        V4 a = vtrn1q_s32(v[0], v[1]), b = vtrn2q_s32(v[0], v[1]);
+        P[0] = TRN64A(a, b);
+        Q[0] = TRN64B(a, b);
+#endif
+        return;
+    }
+    int q = R / 4;
+#pragma GCC unroll 4
+    for (int b = 0; b < q; b++) {
+        V4 t0 = vtrn1q_s32(v[4 * b], v[4 * b + 1]), t1 = vtrn2q_s32(v[4 * b], v[4 * b + 1]);
+        V4 t2 = vtrn1q_s32(v[4 * b + 2], v[4 * b + 3]), t3 = vtrn2q_s32(v[4 * b + 2], v[4 * b + 3]);
+        P[b] = TRN64A(t0, t2);         /* lane 0: first half of P */
+        P[q + b] = TRN64A(t1, t3);     /* lane 1: second half of P */
+        Q[b] = TRN64B(t0, t2);
+        Q[q + b] = TRN64B(t1, t3);
+    }
+}
+
+/* Distances 2 and 1 inside two registers; returns them de-interleaved
+ * (a = (A0 A2 B0 B2), b = (A1 A3 B1 B3)): st2 or zip restores order. */
+DSP_INLINE void inreg2(V4 *a, V4 *b)
+{
+    V4 p = TRN64A(*a, *b), q = TRN64B(*a, *b);
+    V4 mn = vminq_s32(p, q), mx = vmaxq_s32(p, q);
+    V4 s = vtrn1q_s32(mn, mx), u = vtrn2q_s32(mn, mx);
+    *a = vminq_s32(s, u);
+    *b = vmaxq_s32(s, u);
+}
+
+DSP_INLINE void unzip_regs(V4 *a, V4 *b)
+{
+#if KA55
+    V4 x = vzip1q_s32(*a, *b), y = vzip2q_s32(*a, *b);
+#else
+    V4 s = vtrn1q_s32(*a, *b), u = vtrn2q_s32(*a, *b);
+    V4 x = TRN64A(s, u), y = TRN64B(s, u);
+#endif
+    *a = x;
+    *b = y;
+}
+
+/* 4. bitonic merge of row runs P (K regs) and Q (K regs) into x[0..2K-1],
+ * leaving each register pair (x[2i], x[2i+1]) de-interleaved. */
+DSP_INLINE void rowmerge(const V4 *P, const V4 *Q, int K, V4 *x)
+{
+    REV4_DECL;
+#pragma GCC unroll 8
+    for (int j = 0; j < K; j++) {
+        V4 t = REV4(Q[K - 1 - j]);
+        x[j] = vminq_s32(P[j], t);
+        x[K + j] = vmaxq_s32(P[j], t);
+    }
+#pragma GCC unroll 8
+    for (int d = K / 2; d >= 1; d >>= 1)
+#pragma GCC unroll 16
+        for (int i = 0; i < 2 * K; i++)
+            if (!(i & d))
+                CE4(x[i], x[i + d]);
+#pragma GCC unroll 8
+    for (int i = 0; i < K; i++)
+        inreg2(&x[2 * i], &x[2 * i + 1]);
+}
+
+/* Sort the N = 4R keys in v[] (padding with INT32_MAX); the first n
+ * results go to out. */
+DSP_INLINE void net_body(V4 *v, int R, int32_t *out, size_t n)
+{
+    V4 P[8], Q[8], x[16];
+    colsort(v, R);
+    colmerge(v, R);
+    torows(v, R, P, Q);
+    rowmerge(P, Q, R / 2, x);
+    size_t full = n / 8;
+#pragma GCC unroll 8
+    for (int i = 0; i < R / 2; i++) {
+        if ((size_t)i < full) {
+            int32x4x2_t w = {{x[2 * i], x[2 * i + 1]}};
+            vst2q_s32(out + 8 * i, w);
+        }
+    }
+    if (n & 7) {
+        int32_t buf[8];
+        int i = (int)full;
+        int32x4x2_t w = {{x[2 * i], x[2 * i + 1]}};
+        vst2q_s32(buf, w);
+        for (size_t j = 0; j < (n & 7); j++)
+            out[8 * full + j] = buf[j];
+    }
+}
+
+DSP_INLINE void net_load(V4 *v, int R, const int32_t *a, size_t n)
+{
+    size_t full = n / 4;
+    V4 pad = vdupq_n_s32(INT32_MAX);
+#pragma GCC unroll 16
+    for (int i = 0; i < R; i++)
+        v[i] = (size_t)i < full ? vld1q_s32(a + 4 * i) : pad;
+    if (n & 3) {
+        int32_t buf[4] = {INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX};
+        for (size_t j = 0; j < (n & 3); j++)
+            buf[j] = a[4 * full + j];
+        v[full] = vld1q_s32(buf);
+    }
+}
+
+static DSP_NOINLINE void net8(int32_t *a, size_t n)  { V4 v[2];  net_load(v, 2, a, n);  net_body(v, 2, a, n); }
+static DSP_NOINLINE void net16(int32_t *a, size_t n) { V4 v[4];  net_load(v, 4, a, n);  net_body(v, 4, a, n); }
+static DSP_NOINLINE void net32(int32_t *a, size_t n) { V4 v[8];  net_load(v, 8, a, n);  net_body(v, 8, a, n); }
+static DSP_NOINLINE void net64(int32_t *a, size_t n) { V4 v[16]; net_load(v, 16, a, n); net_body(v, 16, a, n); }
+
+#define S_CE(x, y) do { int32_t lo_ = (x) < (y) ? (x) : (y); (y) = (x) < (y) ? (y) : (x); (x) = lo_; } while (0)
+
+/* Sort n <= 64 keys in place. */
+static void netsort32(int32_t *a, size_t n)
+{
+    if (n <= 4) {
+        if (n < 2)
+            return;
+        int32_t x0 = a[0], x1 = a[1];
+        if (n == 2) { S_CE(x0, x1); a[0] = x0; a[1] = x1; return; }
+        int32_t x2 = a[2];
+        if (n == 3) {
+            S_CE(x0, x2); S_CE(x0, x1); S_CE(x1, x2);
+            a[0] = x0; a[1] = x1; a[2] = x2;
+            return;
+        }
+        int32_t x3 = a[3];
+        S_CE(x0, x1); S_CE(x2, x3); S_CE(x0, x2); S_CE(x1, x3); S_CE(x1, x2);
+        a[0] = x0; a[1] = x1; a[2] = x2; a[3] = x3;
+        return;
+    }
+    if (n <= 8)
+        net8(a, n);
+    else if (n <= 16)
+        net16(a, n);
+    else if (n <= 32)
+        net32(a, n);
+    else
+        net64(a, n);
+}
+
+/* ---- partition ---- */
+
+static const uint8_t perm4[16][16] __attribute__((aligned(64))) = {
+    {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
+    {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
+    {4,5,6,7,0,1,2,3,8,9,10,11,12,13,14,15},
+    {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
+    {8,9,10,11,0,1,2,3,4,5,6,7,12,13,14,15},
+    {0,1,2,3,8,9,10,11,4,5,6,7,12,13,14,15},
+    {4,5,6,7,8,9,10,11,0,1,2,3,12,13,14,15},
+    {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
+    {12,13,14,15,0,1,2,3,4,5,6,7,8,9,10,11},
+    {0,1,2,3,12,13,14,15,4,5,6,7,8,9,10,11},
+    {4,5,6,7,12,13,14,15,0,1,2,3,8,9,10,11},
+    {0,1,2,3,4,5,6,7,12,13,14,15,8,9,10,11},
+    {8,9,10,11,12,13,14,15,0,1,2,3,4,5,6,7},
+    {0,1,2,3,8,9,10,11,12,13,14,15,4,5,6,7},
+    {4,5,6,7,8,9,10,11,12,13,14,15,0,1,2,3},
+    {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15}};
+static const uint8_t pop4[16] = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4};
+
+/* Lane mask (all ones / zeros) -> 4-bit index. A55: shrn + fmov keep two
+ * of the three NEON-pipe ops of and/addv/umov on the integer side
+ * (multiply gathers bits 0, 16, 32, 48 into bits 48..51). */
+DSP_INLINE unsigned mask4(uint32x4_t m)
+{
+#if KA55
+    uint64_t b = vget_lane_u64(vreinterpret_u64_u16(vshrn_n_u32(m, 16)), 0);
+    return (unsigned)(((b & 0x0001000100010001ull) * 0x0001000200040008ull) >> 48);
+#else
+    static const uint32_t w[4] = {1, 2, 4, 8};
+    return vaddvq_u32(vandq_u32(m, vld1q_u32(w)));
+#endif
+}
+
+/* Writes the left lanes of x at *wl and the right lanes ending at *wr. */
+#define PSTORE(x) do { \
+        uint32x4_t m_ = le ? vcleq_s32(x, P) : vcltq_s32(x, P); \
+        unsigned i_ = mask4(m_); \
+        V4 y_ = vreinterpretq_s32_u8(vqtbl1q_u8(vreinterpretq_u8_s32(x), vld1q_u8(perm4[i_]))); \
+        unsigned c_ = pop4[i_]; \
+        vst1q_s32(wl, y_); \
+        vst1q_s32(wr - 4, y_); \
+        wl += c_; \
+        wr -= 4 - c_; \
+    } while (0)
+
+/* Partitions a[0..n-1] (n >= 32) into x < p (le: x <= p) on the left;
+ * returns the left count. In place: the first and last 16 keys are held in
+ * registers so that every full-vector store lands in already-read space;
+ * each step reads 16 keys from the side with less free space. */
+static size_t part32(int32_t *a, size_t n, int32_t pv, int le)
+{
+    const V4 P = vdupq_n_s32(pv);
+    V4 s0 = vld1q_s32(a), s1 = vld1q_s32(a + 4), s2 = vld1q_s32(a + 8), s3 = vld1q_s32(a + 12);
+    V4 s4 = vld1q_s32(a + n - 16), s5 = vld1q_s32(a + n - 12), s6 = vld1q_s32(a + n - 8), s7 = vld1q_s32(a + n - 4);
+    int32_t *rl = a + 16, *rr = a + n - 16, *wl = a, *wr = a + n;
+    while (rr - rl >= 16) {
+        int left = (rl - wl) <= (wr - rr);
+        const int32_t *src = left ? rl : rr - 16;
+        rl += left ? 16 : 0;
+        rr -= left ? 0 : 16;
+        V4 x0 = vld1q_s32(src), x1 = vld1q_s32(src + 4), x2 = vld1q_s32(src + 8), x3 = vld1q_s32(src + 12);
+        PSTORE(x0);
+        PSTORE(x1);
+        PSTORE(x2);
+        PSTORE(x3);
+    }
+    while (rr - rl >= 4) {
+        int left = (rl - wl) <= (wr - rr);
+        const int32_t *src = left ? rl : rr - 4;
+        rl += left ? 4 : 0;
+        rr -= left ? 0 : 4;
+        V4 x0 = vld1q_s32(src);
+        PSTORE(x0);
+    }
+    while (rl < rr) {
+        int32_t x = *rl++;
+        int go = le ? x <= pv : x < pv;
+        if (go)
+            *wl++ = x;
+        else
+            *--wr = x;
+    }
+    PSTORE(s0); PSTORE(s1); PSTORE(s2); PSTORE(s3);
+    PSTORE(s4); PSTORE(s5); PSTORE(s6); PSTORE(s7);
+    return (size_t)(wl - a);
+}
+#undef PSTORE
+
+#else /* scalar */
+
+#define S_CE(x, y) do { int32_t lo_ = (x) < (y) ? (x) : (y); (y) = (x) < (y) ? (y) : (x); (x) = lo_; } while (0)
+
+static void netsort32(int32_t *a, size_t n)
+{
+    for (size_t i = 1; i < n; i++) {
+        int32_t x = a[i];
+        size_t j = i;
+        while (j > 0 && a[j - 1] > x) {
+            a[j] = a[j - 1];
+            j--;
+        }
+        a[j] = x;
+    }
+}
+
+/* Two-pointer (Hoare-style) partition, no vectors. */
+static size_t part32(int32_t *a, size_t n, int32_t pv, int le)
+{
+    size_t i = 0, j = n;
+    for (;;) {
+        while (i < j && (le ? a[i] <= pv : a[i] < pv))
+            i++;
+        while (i < j && !(le ? a[j - 1] <= pv : a[j - 1] < pv))
+            j--;
+        if (i >= j)
+            return i;
+        int32_t t = a[i];
+        a[i] = a[j - 1];
+        a[j - 1] = t;
+        i++;
+        j--;
+    }
+}
+#endif
+
+#define LEAF32 64          /* quicksort leaves: in-register network */
+
+static void heap32(int32_t *a, size_t n)
+{
+    for (size_t s = n / 2; s-- > 0;) {
+        size_t r = s;
+        int32_t x = a[r];
+        for (size_t c; (c = 2 * r + 1) < n; r = c) {
+            if (c + 1 < n && a[c + 1] > a[c])
+                c++;
+            if (a[c] <= x)
+                break;
+            a[r] = a[c];
+        }
+        a[r] = x;
+    }
+    for (size_t e = n; e-- > 1;) {
+        int32_t x = a[e];
+        a[e] = a[0];
+        size_t r = 0;
+        for (size_t c; (c = 2 * r + 1) < e; r = c) {
+            if (c + 1 < e && a[c + 1] > a[c])
+                c++;
+            if (a[c] <= x)
+                break;
+            a[r] = a[c];
+        }
+        a[r] = x;
+    }
+}
+
+/* Pivot: median of an evenly spaced sample (16 or 64 keys). */
+static int32_t pivot32(const int32_t *a, size_t n)
+{
+    int32_t s[64];
+    size_t m = n >= 4096 ? 64 : 16, step = n / m;
+    for (size_t i = 0; i < m; i++)
+        s[i] = a[i * step + step / 2];
+    netsort32(s, m);
+    return s[m / 2];
+}
+
+static unsigned ilog2z(size_t n)
+{
+    unsigned l = 0;
+    while (n >>= 1)
+        l++;
+    return l;
+}
+
+static void qs32(int32_t *a, size_t n, unsigned depth)
+{
+    while (n > LEAF32) {
+        if (depth-- == 0) {
+            heap32(a, n);
+            return;
+        }
+        int32_t p = pivot32(a, n);
+        size_t m = part32(a, n, p, 0);
+        if (m == 0) {                   /* p is the minimum: split off the keys == p */
+            m = part32(a, n, p, 1);
+            a += m;
+            n -= m;
+            continue;
+        }
+        if (m < n - m) {
+            qs32(a, m, depth);
+            a += m;
+            n -= m;
+        } else {
+            qs32(a + m, n - m, depth);
+            n = m;
+        }
+    }
+    netsort32(a, n);
+}
+
+static void K(sort32)(int32_t *a, size_t n)
+{
+    if (n <= LEAF32)
+        netsort32(a, n);
+    else
+        qs32(a, n, 2 * ilog2z(n) + 4);
+}
+
+static void K(nth32)(int32_t *a, size_t n, size_t k)
+{
+    unsigned budget = 2 * ilog2z(n) + 4;
+    while (n > LEAF32) {
+        if (budget-- == 0) {
+            K(sort32)(a, n);
+            return;
+        }
+        int32_t p = pivot32(a, n);
+        size_t m = part32(a, n, p, 0);
+        if (m == 0) {
+            m = part32(a, n, p, 1);
+            if (k < m)
+                return;                 /* a[0..m-1] are all == p */
+            a += m;
+            n -= m;
+            k -= m;
+            continue;
+        }
+        if (k < m) {
+            n = m;
+        } else {
+            a += m;
+            n -= m;
+            k -= m;
+        }
+    }
+    netsort32(a, n);
+}

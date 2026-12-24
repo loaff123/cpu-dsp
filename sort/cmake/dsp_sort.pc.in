@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: dsp_sort
+Description: Sorting, selection and searching primitives for Arm (NEON) and portable C
+Version: @DSP_SORT_VERSION@
+Libs: -L${libdir} -ldsp_sort
+Cflags: -I${includedir}
