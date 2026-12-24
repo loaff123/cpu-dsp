@@ -287,32 +287,28 @@ static const uint8_t perm4[16][16] __attribute__((aligned(64))) = {
     {0,1,2,3,8,9,10,11,12,13,14,15,4,5,6,7},
     {4,5,6,7,8,9,10,11,12,13,14,15,0,1,2,3},
     {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15}};
-static const uint8_t pop4[16] = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4};
+static const uint8_t lstep4[16] = {0, 4, 4, 8, 4, 8, 8, 12, 4, 8, 8, 12, 8, 12, 12, 16};
+static const int8_t rstep4[16] = {-16, -12, -12, -8, -12, -8, -8, -4, -12, -8, -8, -4, -8, -4, -4, 0};
 
-/* Lane mask (all ones / zeros) -> 4-bit index. A55: shrn + fmov keep two
- * of the three NEON-pipe ops of and/addv/umov on the integer side
- * (multiply gathers bits 0, 16, 32, 48 into bits 48..51). */
-DSP_INLINE unsigned mask4(uint32x4_t m)
-{
-#if KA55
-    uint64_t b = vget_lane_u64(vreinterpret_u64_u16(vshrn_n_u32(m, 16)), 0);
-    return (unsigned)(((b & 0x0001000100010001ull) * 0x0001000200040008ull) >> 48);
-#else
-    static const uint32_t w[4] = {1, 2, 4, 8};
-    return vaddvq_u32(vandq_u32(m, vld1q_u32(w)));
-#endif
-}
-
-/* Writes the left lanes of x at *wl and the right lanes ending at *wr. */
-#define PSTORE(x) do { \
-        uint32x4_t m_ = le ? vcleq_s32(x, P) : vcltq_s32(x, P); \
-        unsigned i_ = mask4(m_); \
+/* Writes the left lanes of x at *wl and the right lanes ending at *wr;
+ * i_ is the 4-bit lane mask. */
+/* wl and wr4 = wr - 4 advance by byte steps from tables (4c and 4c - 16) */
+#define PSTORE_I(x, i_) do { \
         V4 y_ = vreinterpretq_s32_u8(vqtbl1q_u8(vreinterpretq_u8_s32(x), vld1q_u8(perm4[i_]))); \
-        unsigned c_ = pop4[i_]; \
         vst1q_s32(wl, y_); \
-        vst1q_s32(wr - 4, y_); \
-        wl += c_; \
-        wr -= 4 - c_; \
+        vst1q_s32(wr4, y_); \
+        wl = (int32_t *)(void *)((char *)wl + lstep4[i_]); \
+        wr4 = (int32_t *)(void *)((char *)wr4 + rstep4[i_]); \
+    } while (0)
+
+static const uint32_t mbits[16] __attribute__((aligned(16))) = {
+    1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+
+#define PMASK(x) (le ? vcleq_s32(x, P) : vcltq_s32(x, P))
+/* one vector: and with lane bits + ADDV gives the 4-bit index */
+#define PSTORE(x) do { \
+        unsigned i1_ = vaddvq_u32(vandq_u32(PMASK(x), W0)); \
+        PSTORE_I(x, i1_); \
     } while (0)
 
 /* Partitions a[0..n-1] (n >= 32) into x < p (le: x <= p) on the left;
@@ -322,25 +318,47 @@ DSP_INLINE unsigned mask4(uint32x4_t m)
 static size_t part32(int32_t *a, size_t n, int32_t pv, int le)
 {
     const V4 P = vdupq_n_s32(pv);
+    const uint32x4_t W0 = vld1q_u32(mbits), W1 = vld1q_u32(mbits + 4);
+    const uint32x4_t W2 = vld1q_u32(mbits + 8), W3 = vld1q_u32(mbits + 12);
     V4 s0 = vld1q_s32(a), s1 = vld1q_s32(a + 4), s2 = vld1q_s32(a + 8), s3 = vld1q_s32(a + 12);
     V4 s4 = vld1q_s32(a + n - 16), s5 = vld1q_s32(a + n - 12), s6 = vld1q_s32(a + n - 8), s7 = vld1q_s32(a + n - 4);
-    int32_t *rl = a + 16, *rr = a + n - 16, *wl = a, *wr = a + n;
+    int32_t *rl = a + 16, *rr = a + n - 16, *wl = a, *wr4 = a + n - 4;
+#define wr (wr4 + 4)
     while (rr - rl >= 16) {
-        int left = (rl - wl) <= (wr - rr);
-        const int32_t *src = left ? rl : rr - 16;
-        rl += left ? 16 : 0;
-        rr -= left ? 0 : 16;
+        /* read from the side with less space. A55: branch-free (a
+         * mispredict costs more than the select chain on an in-order
+         * core); A78: a branch, which lets the out-of-order core run ahead
+         * of the pointer updates */
+#if KA55
+        intptr_t left = -(intptr_t)((rl - wl) <= (wr - rr));
+        const int32_t *src = (const int32_t *)(((intptr_t)rl & left) | ((intptr_t)(rr - 16) & ~left));
+        rl += 16 & left;
+        rr -= 16 & ~left;
+#else
+        const int32_t *src;
+        if ((rl - wl) <= (wr - rr)) {
+            src = rl;
+            rl += 16;
+        } else {
+            rr -= 16;
+            src = rr;
+        }
+#endif
         V4 x0 = vld1q_s32(src), x1 = vld1q_s32(src + 4), x2 = vld1q_s32(src + 8), x3 = vld1q_s32(src + 12);
-        PSTORE(x0);
-        PSTORE(x1);
-        PSTORE(x2);
-        PSTORE(x3);
+        /* the four 4-bit lane masks in one ADDV */
+        uint32x4_t m = vaddq_u32(vaddq_u32(vandq_u32(PMASK(x0), W0), vandq_u32(PMASK(x1), W1)),
+                                 vaddq_u32(vandq_u32(PMASK(x2), W2), vandq_u32(PMASK(x3), W3)));
+        unsigned b = vaddvq_u32(m);
+        PSTORE_I(x0, b & 15);
+        PSTORE_I(x1, (b >> 4) & 15);
+        PSTORE_I(x2, (b >> 8) & 15);
+        PSTORE_I(x3, b >> 12);
     }
     while (rr - rl >= 4) {
-        int left = (rl - wl) <= (wr - rr);
-        const int32_t *src = left ? rl : rr - 4;
-        rl += left ? 4 : 0;
-        rr -= left ? 0 : 4;
+        intptr_t left = -(intptr_t)((rl - wl) <= (wr - rr));
+        const int32_t *src = (const int32_t *)(((intptr_t)rl & left) | ((intptr_t)(rr - 4) & ~left));
+        rl += 4 & left;
+        rr -= 4 & ~left;
         V4 x0 = vld1q_s32(src);
         PSTORE(x0);
     }
@@ -355,13 +373,16 @@ static size_t part32(int32_t *a, size_t n, int32_t pv, int le)
         if (go)
             *wl++ = x;
         else
-            *--wr = x;
+            *(wr4-- + 3) = x;
     }
     PSTORE(s0); PSTORE(s1); PSTORE(s2); PSTORE(s3);
     PSTORE(s4); PSTORE(s5); PSTORE(s6); PSTORE(s7);
+#undef wr
     return (size_t)(wl - a);
 }
 #undef PSTORE
+#undef PSTORE_I
+#undef PMASK
 
 #else /* scalar */
 

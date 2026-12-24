@@ -25,7 +25,9 @@ def filter_bin():
     exe = os.path.join(tempfile.gettempdir(), 'dsp_sort_trace_filter')
     src = os.path.join(HERE, 'trace_filter.c')
     if not os.path.exists(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
-        subprocess.run(['cc', '-O2', '-o', exe, src], check=True)
+        tmp = '%s.%d' % (exe, os.getpid())
+        subprocess.run(['cc', '-O2', '-o', tmp, src], check=True)
+        os.replace(tmp, exe)
     return exe
 
 

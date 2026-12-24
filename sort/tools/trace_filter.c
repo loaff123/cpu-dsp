@@ -61,7 +61,7 @@ int main(int argc, char **argv)
     static uint8_t ctr[1 << 16];
     memset(ctr, 1, sizeof ctr);
     uint32_t hist = 0;
-    uint32_t *keep = malloc((size_t)(MAXKEEP + 1) * CHUNK * 4);
+    uint64_t *keep = malloc((size_t)(MAXKEEP + 1) * CHUNK * 8);
     uint64_t *keepid = malloc((MAXKEEP + 1) * 8);
     uint64_t base = 0;
     int nkeep = 0;
@@ -84,8 +84,6 @@ int main(int argc, char **argv)
         }
         if (pc == end)
             break;
-        if (!base)
-            base = pc & ~0xffffffffull;
         if (prevcond) {
             int taken = pc != prev + 4;
             uint32_t ix = (uint32_t)((prev >> 2) ^ hist) & 0xffff;
@@ -107,7 +105,7 @@ int main(int argc, char **argv)
                     int w = 0;
                     for (int i = 0; i < nkeep; i++)
                         if (keepid[i] % (2 * stride) == 0) {
-                            memmove(keep + (size_t)w * CHUNK, keep + (size_t)i * CHUNK, CHUNK * 4);
+                            memmove(keep + (size_t)w * CHUNK, keep + (size_t)i * CHUNK, CHUNK * 8);
                             keepid[w++] = keepid[i];
                         }
                     nkeep = w;
@@ -117,7 +115,7 @@ int main(int argc, char **argv)
                     keepid[nkeep++] = ch;
             }
             if (nkeep && keepid[nkeep - 1] == ch)
-                keep[(size_t)(nkeep - 1) * CHUNK + count % CHUNK] = (uint32_t)(pc - base);
+                keep[(size_t)(nkeep - 1) * CHUNK + count % CHUNK] = pc;
         }
         count++;
     }
@@ -130,7 +128,7 @@ int main(int argc, char **argv)
             continue;
         fprintf(o, "chunk %llu %llu\n", (unsigned long long)keepid[i], (unsigned long long)len);
         for (uint64_t j = 0; j < len; j++)
-            fprintf(o, "%x\n", keep[(size_t)i * CHUNK + j]);
+            fprintf(o, "%llx\n", (unsigned long long)keep[(size_t)i * CHUNK + j]);
     }
     fclose(o);
     /* drain stdin so qemu does not block */
