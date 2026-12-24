@@ -67,5 +67,6 @@ void t_lowphy(void);
 void t_linalg(void);
 void t_svd(void);
 void t_fir(void);
+void t_compress(void);
 void t_fer(int frames);
 #endif

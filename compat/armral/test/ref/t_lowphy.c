@@ -165,3 +165,42 @@ void t_fir(void)
         h_report(&rf); h_report(&rh); h_report(&ri);
     }
 }
+
+/* ---- compression ---- */
+#define CMP_TEST(KIND, W)                                                                        \
+    do {                                                                                         \
+        struct h_res rc, rd;                                                                     \
+        h_res_init(&rc, "armral_" #KIND "_compr_" #W "bit", "bit-exact");                        \
+        h_res_init(&rd, "armral_" #KIND "_decompr_" #W "bit", "bit-exact");                      \
+        static armral_compressed_data_##W##bit c1[300], c2[300];                                 \
+        for (int it = 0; it < 200; it++) {                                                       \
+            uint32_t np = 1 + (uint32_t)(h_rnd() % 270);                                         \
+            double amp = it % 4 == 0 ? 30000 : it % 4 == 1 ? 3000 : it % 4 == 2 ? 300 : 20;      \
+            for (uint32_t i = 0; i < 12 * np; i++) {                                             \
+                x[i].re = (int16_t)fmax(-32768, fmin(32767, h_gauss() * amp));                   \
+                x[i].im = (int16_t)fmax(-32768, fmin(32767, h_gauss() * amp));                   \
+            }                                                                                    \
+            if (it % 9 == 0) { x[0].re = -32768; x[1].im = 32767; }                              \
+            armral_cmplx_int16_t sc = {(int16_t)(h_rnd() % 65536), (int16_t)(h_rnd() % 65536)};  \
+            const armral_cmplx_int16_t *s = it % 3 == 0 ? &sc : NULL;                            \
+            memset(c1, 0, sizeof c1); memset(c2, 0, sizeof c2);                                  \
+            armral_##KIND##_compr_##W##bit(np, x, c1, s);                                        \
+            ref_armral_##KIND##_compr_##W##bit(np, x, c2, s);                                    \
+            h_same(&rc, c1, c2, sizeof(c1[0]) * np);                                             \
+            memset(y1, 0, sizeof y1); memset(y2, 0, sizeof y2);                                  \
+            armral_##KIND##_decompr_##W##bit(np, c2, y1, s);                                     \
+            ref_armral_##KIND##_decompr_##W##bit(np, c2, y2, s);                                 \
+            h_same(&rd, y1, y2, sizeof(y1[0]) * 12 * np);                                        \
+        }                                                                                        \
+        h_report(&rc);                                                                           \
+        h_report(&rd);                                                                           \
+    } while (0)
+
+void t_compress(void)
+{
+    static armral_cmplx_int16_t x[12 * 300], y1[12 * 300], y2[12 * 300];
+    CMP_TEST(block_float, 8);
+    CMP_TEST(block_float, 9);
+    CMP_TEST(block_float, 12);
+    CMP_TEST(block_float, 14);
+}
