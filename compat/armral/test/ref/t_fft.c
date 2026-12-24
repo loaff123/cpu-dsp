@@ -110,7 +110,8 @@ static void run(const struct combo *cb, struct h_res *r, int n0, int n1, int two
     static cd xin[1 << 16], ex[1 << 16];
     static double d1[1 << 17], d2[1 << 17], dx[1 << 17];
     static uint8_t X[8 << 16], Y1[8 << 16], Y2[8 << 16];
-    const int nl = twod ? n1 : n0, nr = twod ? n0 : 1, nh = nl / 2 + 1;
+    const int swap = twod && getenv("H_SWAP") != NULL;
+    const int nl = twod ? (swap ? n0 : n1) : n0, nr = twod ? (swap ? n1 : n0) : 1, nh = nl / 2 + 1;
     const int n = nl * nr;
     const int fixed = cb->c == ARMRAL_FFT_COMPUTE_Q0_7 || cb->c == ARMRAL_FFT_COMPUTE_Q0_15;
     /* amplitude so that integer outputs do not saturate */
@@ -119,6 +120,8 @@ static void run(const struct combo *cb, struct h_res *r, int n0, int n1, int two
         amp = 0.5 / sqrt((double)n) / 3;
     if (isunsigned(cb->o))
         amp *= 0.5;
+    if (!isreal(cb->i) && isreal(cb->o) && !fixed && cb->o != ARMRAL_FFT_IO_R_F32 && cb->o != ARMRAL_FFT_IO_R_F16)
+        amp = 0.25 / n;                  /* the unnormalised inverse multiplies by n */
     if (!isreal(cb->i) && isreal(cb->o)) {
         /* Hermitian input: build from a real signal's spectrum */
         static cd sig[1 << 16];
@@ -149,25 +152,40 @@ static void run(const struct combo *cb, struct h_res *r, int n0, int n1, int two
                             : armral_fft_create_plan(&p1, n0, cb->dir, cb->i, cb->c, cb->o);
     armral_status s2 = twod ? ref_armral_fft_create_2d_plan(&p2, n0, n1, cb->dir, cb->i, cb->c, cb->o)
                             : ref_armral_fft_create_plan(&p2, n0, cb->dir, cb->i, cb->c, cb->o);
-    if (!h_status(r, s1, s2) || s1) { r->cases++; r->ok += s1 == s2; if (p1) armral_fft_destroy_plan(&p1); if (p2) ref_armral_fft_destroy_plan(&p2); return; }
-    armral_fft_execute(p1, X, Y1);
-    ref_armral_fft_execute(p2, X, Y2);
-    armral_fft_destroy_plan(&p1);
-    ref_armral_fft_destroy_plan(&p2);
+    int ref_f16 = s2 == ARMRAL_FP16_NOT_ENABLED && s1 == ARMRAL_SUCCESS;
+    if (ref_f16) {                       /* this ArmRAL build has no FP16 FFT: check ours alone */
+        armral_fft_execute(p1, X, Y1);
+        armral_fft_destroy_plan(&p1);
+    } else if (!h_status(r, s1, s2) || s1) { r->cases++; r->ok += s1 == s2; if (p1) armral_fft_destroy_plan(&p1); if (p2) ref_armral_fft_destroy_plan(&p2); return; }
+    if (!ref_f16) {
+        armral_fft_execute(p1, X, Y1);
+        ref_armral_fft_execute(p2, X, Y2);
+        armral_fft_destroy_plan(&p1);
+        ref_armral_fft_destroy_plan(&p2);
+    }
     int no = isreal(cb->o) ? n : isreal(cb->i) ? nr * nh : n;
     for (int k = 0; k < no; k++) {
         int a = isreal(cb->i) ? k / nh : k / nl, b = isreal(cb->i) ? k % nh : k % nl;
         cd e = ex[a * nl + b], o1 = rd(cb->o, Y1, k), o2 = rd(cb->o, Y2, k);
         if (cb->o == ARMRAL_FFT_IO_C_S16 || (isreal(cb->o) && cb->o != ARMRAL_FFT_IO_R_F32 && cb->o != ARMRAL_FFT_IO_R_F16))
             ; /* integer: value read back */
-        d1[2 * k] = o1.re; d1[2 * k + 1] = o1.im; d2[2 * k] = o2.re; d2[2 * k + 1] = o2.im;
         dx[2 * k] = e.re; dx[2 * k + 1] = isreal(cb->o) ? 0 : e.im;
+        if (ref_f16) o2 = (cd){dx[2 * k], dx[2 * k + 1]};
+        d1[2 * k] = o1.re; d1[2 * k + 1] = o1.im; d2[2 * k] = o2.re; d2[2 * k + 1] = o2.im;
     }
     double fl = 2e-6;
     if (cb->c == ARMRAL_FFT_COMPUTE_F16 || cb->i == ARMRAL_FFT_IO_C_F16 || cb->o == ARMRAL_FFT_IO_R_F16) fl = 3e-3;
     if (cb->o == ARMRAL_FFT_IO_C_S16 || cb->o == ARMRAL_FFT_IO_R_Q0_15 || cb->o == ARMRAL_FFT_IO_R_UQ0_16) fl = 1e-3;
     if (cb->o == ARMRAL_FFT_IO_R_Q0_7 || cb->o == ARMRAL_FFT_IO_R_UQ0_8) fl = 0.1;
+    double before = r->worst;
     h_numeric(r, d1, d2, dx, no, fl);
+    if (ref_f16)
+        snprintf(r->note, sizeof r->note, "ArmRAL build: FP16 FFT not enabled; ours vs double only");
+    if (getenv("H_DEBUG")) {
+        double er = 0, nx = 0;
+        for (int k = 0; k < 2 * no; k++) { er += (d2[k] - dx[k]) * (d2[k] - dx[k]); nx += dx[k] * dx[k]; }
+        printf("   %s n0=%d n1=%d ours %.3g ref %.3g\n", cb->name, n0, n1, r->worst > before ? r->worst : -1.0, sqrt(er / nx));
+    }
 }
 
 void t_fft(void)
@@ -226,7 +244,8 @@ void t_fft(void)
     }
     /* status for unsupported combinations and the SME entry points */
     struct h_res ru;
-    h_res_init(&ru, "armral_fft_create_plan (unsupported combinations)", "status");
+    h_res_init(&ru, "armral_fft_create_plan (status, all combinations)", "status");
+    int nf16 = 0;
     for (int dir = -1; dir <= 1; dir += 2)
         for (int i = 0; i <= ARMRAL_FFT_IO_C_S16; i++)
             for (int cc = 0; cc <= ARMRAL_FFT_COMPUTE_Q0_15; cc++)
@@ -234,10 +253,12 @@ void t_fft(void)
                     armral_fft_plan_t *p1 = NULL, *p2 = NULL;
                     armral_status s1 = armral_fft_create_plan(&p1, 8, dir, i, cc, o);
                     armral_status s2 = ref_armral_fft_create_plan(&p2, 8, dir, i, cc, o);
+                    if (s2 == ARMRAL_FP16_NOT_ENABLED) { nf16++; continue; }
                     ru.cases++;
                     ru.ok += s1 == s2;
                     if (p1) armral_fft_destroy_plan(&p1);
                     if (p2) ref_armral_fft_destroy_plan(&p2);
                 }
+    snprintf(ru.note, sizeof ru.note, "%d FP16 combinations skipped (not in this ArmRAL build)", nf16);
     h_report(&ru);
 }
