@@ -18,7 +18,10 @@ is assumed in L1, which favours large inputs.
 import json, os, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PEN = {'cortex-a55': 8, 'cortex-a78': 11}
+PEN = {'cortex-a55': 8, 'cortex-a78': 11, 'neoverse-n1': 11}
+# LLVM 21 maps -mcpu=cortex-a78 to its Cortex-A57 scheduling model; the
+# Neoverse N1 model (an A76-derived core) is reported as an A78-class
+# cross-check.
 
 
 def filter_bin():
@@ -127,7 +130,7 @@ def run(argv):
         tot = sum(cnt.values()) or 1
         for nm, c in cnt.most_common(12):
             sys.stderr.write('  %-36s %5.1f%%\n' % (nm, 100.0 * c / tot))
-    for cpu in ('cortex-a55', 'cortex-a78'):
+    for cpu in ('cortex-a55', 'cortex-a78', 'neoverse-n1'):
         ci = cc = 0
         for ch in chunks:
             body = [ins[pc] for pc in ch if pc in ins]
@@ -152,7 +155,7 @@ def main():
         print(json.dumps(r))
     else:
         print('instr %(instructions)d  mispredicts %(mispredicts)d  A55 %(cortex-a55)d (+bp %(cortex-a55+bp)d)'
-              '  A78 %(cortex-a78)d (+bp %(cortex-a78+bp)d)' % r)
+              '  A78 %(cortex-a78)d (+bp %(cortex-a78+bp)d)  N1 %(neoverse-n1)d (+bp %(neoverse-n1+bp)d)' % r)
 
 
 if __name__ == '__main__':

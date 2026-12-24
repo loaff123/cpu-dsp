@@ -32,12 +32,13 @@ def main():
             sys.stderr.write('failed %s: %s\n' % (case, r.stderr[-500:]))
             continue
         d.update(label=label, variant=var, op=op, n=int(n), reps=int(reps), dist=dist)
-        for k in ('instructions', 'mispredicts', 'cortex-a55', 'cortex-a55+bp', 'cortex-a78', 'cortex-a78+bp'):
+        for k in ('instructions', 'mispredicts', 'cortex-a55', 'cortex-a55+bp', 'cortex-a78', 'cortex-a78+bp', 'neoverse-n1', 'neoverse-n1+bp'):
             d[k] = d[k] / int(reps)
         with open(out, 'a') as fo:
             fo.write(json.dumps(d) + '\n')
-        print('%-14s %-8s n=%-8s A55 %10.0f  A78 %10.0f  (+bp: %10.0f %10.0f) instr %10.0f' % (
-            label, var, n, d['cortex-a55'], d['cortex-a78'], d['cortex-a55+bp'], d['cortex-a78+bp'], d['instructions']), flush=True)
+        print('%-12s %-6s n=%-8s A55 %9.0f  A78 %9.0f  N1 %9.0f  (+bp: %9.0f %9.0f %9.0f) instr %9.0f' % (
+            label, var, n, d['cortex-a55'], d['cortex-a78'], d['neoverse-n1'], d['cortex-a55+bp'], d['cortex-a78+bp'],
+            d['neoverse-n1+bp'], d['instructions']), flush=True)
 
 
 if __name__ == '__main__':

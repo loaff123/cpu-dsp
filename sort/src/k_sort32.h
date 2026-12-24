@@ -25,34 +25,15 @@ typedef int32x4_t V4;
 
 static const uint8_t rev4_idx[16] = {12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3};
 
-/* Full lane reversal. A55: one TBL (1 cycle); A78: TBL costs 1.5 cycles of
- * one pipe there, rev64 + ext are 0.5 each. */
-#if KA55
+/* Full lane reversal with one TBL: 1 cycle on the A55, and 0.5 cycles of
+ * either pipe on A76/A78-class cores (rev64 + ext would be two ops). LLVM
+ * 21's -mcpu=cortex-a78 model is the Cortex-A57 one, which charges TBL and
+ * ZIP 1.5 cycles; the Neoverse N1 model and Arm's A78 optimization guide
+ * give 0.5, so the A78 variant uses TBL and ZIP too. */
 #define REV4_DECL const uint8x16_t ridx_ = vld1q_u8(rev4_idx)
 #define REV4(v) vreinterpretq_s32_u8(vqtbl1q_u8(vreinterpretq_u8_s32(v), ridx_))
-#else
-/* inline asm: GCC would turn rev64 + ext into a TBL, and vtrn1q_s64 into
- * ZIP1 (same result; llvm-mca's A78 model charges ZIP and TBL 1.5 cycles of
- * a pipe against 0.5 for REV64, EXT and TRN) */
-#define REV4_DECL do { } while (0)
-DSP_INLINE V4 rev4_(V4 v)
-{
-    V4 r;
-    __asm__("rev64 %0.4s, %1.4s\n\text %0.16b, %0.16b, %0.16b, #8" : "=&w"(r) : "w"(v));
-    return r;
-}
-#define REV4(v) rev4_(v)
-#endif
-
-#if KA55
 #define TRN64A(a, b) vreinterpretq_s32_s64(vtrn1q_s64(vreinterpretq_s64_s32(a), vreinterpretq_s64_s32(b)))
 #define TRN64B(a, b) vreinterpretq_s32_s64(vtrn2q_s64(vreinterpretq_s64_s32(a), vreinterpretq_s64_s32(b)))
-#else
-DSP_INLINE V4 trn64a_(V4 a, V4 b) { V4 r; __asm__("trn1 %0.2d, %1.2d, %2.2d" : "=w"(r) : "w"(a), "w"(b)); return r; }
-DSP_INLINE V4 trn64b_(V4 a, V4 b) { V4 r; __asm__("trn2 %0.2d, %1.2d, %2.2d" : "=w"(r) : "w"(a), "w"(b)); return r; }
-#define TRN64A(a, b) trn64a_(a, b)
-#define TRN64B(a, b) trn64b_(a, b)
-#endif
 
 /* 1. optimal column networks */
 DSP_INLINE void colsort(V4 *v, int R)
@@ -111,14 +92,8 @@ DSP_INLINE void colmerge(V4 *v, int R)
 DSP_INLINE void torows(V4 *v, int R, V4 *P, V4 *Q)
 {
     if (R == 2) {
-#if KA55
         P[0] = vzip1q_s32(v[0], v[1]);
         Q[0] = vzip2q_s32(v[0], v[1]);
-#else
-        V4 a = vtrn1q_s32(v[0], v[1]), b = vtrn2q_s32(v[0], v[1]);
-        P[0] = TRN64A(a, b);
-        Q[0] = TRN64B(a, b);
-#endif
         return;
     }
     int q = R / 4;
@@ -146,12 +121,7 @@ DSP_INLINE void inreg2(V4 *a, V4 *b)
 
 DSP_INLINE void unzip_regs(V4 *a, V4 *b)
 {
-#if KA55
     V4 x = vzip1q_s32(*a, *b), y = vzip2q_s32(*a, *b);
-#else
-    V4 s = vtrn1q_s32(*a, *b), u = vtrn2q_s32(*a, *b);
-    V4 x = TRN64A(s, u), y = TRN64B(s, u);
-#endif
     *a = x;
     *b = y;
 }
@@ -315,7 +285,7 @@ static const uint32_t mbits[16] __attribute__((aligned(16))) = {
  * returns the left count. In place: the first and last 16 keys are held in
  * registers so that every full-vector store lands in already-read space;
  * each step reads 16 keys from the side with less free space. */
-static size_t part32(int32_t *a, size_t n, int32_t pv, int le)
+static size_t part32_small(int32_t *a, size_t n, int32_t pv, int le)
 {
     const V4 P = vdupq_n_s32(pv);
     const uint32x4_t W0 = vld1q_u32(mbits), W1 = vld1q_u32(mbits + 4);
@@ -377,6 +347,93 @@ static size_t part32(int32_t *a, size_t n, int32_t pv, int le)
     }
     PSTORE(s0); PSTORE(s1); PSTORE(s2); PSTORE(s3);
     PSTORE(s4); PSTORE(s5); PSTORE(s6); PSTORE(s7);
+#undef wr
+    return (size_t)(wl - a);
+}
+
+/* n >= 128: software-pipelined. 32 keys from each end are copied to a
+ * stack buffer (64 free slots), so the next 16-key block can be loaded and
+ * its masks computed while the current block is stored; its side is
+ * chosen from counts taken before the current block's stores. An
+ * exhaustive adversarial check (every split of every vector) shows 64
+ * saved keys keep >= 4 free slots on both sides at every store (32 do
+ * not). */
+static size_t part32(int32_t *a, size_t n, int32_t pv, int le)
+{
+    if (n < 128)
+        return part32_small(a, n, pv, le);
+    const V4 P = vdupq_n_s32(pv);
+    const uint32x4_t W0 = vld1q_u32(mbits), W1 = vld1q_u32(mbits + 4);
+    const uint32x4_t W2 = vld1q_u32(mbits + 8), W3 = vld1q_u32(mbits + 12);
+    int32_t sv[64] __attribute__((aligned(16)));
+    for (int i = 0; i < 32; i += 4) {
+        vst1q_s32(sv + i, vld1q_s32(a + i));
+        vst1q_s32(sv + 32 + i, vld1q_s32(a + n - 32 + i));
+    }
+    int32_t *rl = a + 48, *rr = a + n - 32, *wl = a, *wr4 = a + n - 4;
+#define wr (wr4 + 4)
+    V4 c0 = vld1q_s32(a + 32), c1 = vld1q_s32(a + 36), c2 = vld1q_s32(a + 40), c3 = vld1q_s32(a + 44);
+#define MASKS(x0, x1, x2, x3) vaddvq_u32(vaddq_u32(vaddq_u32(vandq_u32(PMASK(x0), W0), vandq_u32(PMASK(x1), W1)), \
+                                                    vaddq_u32(vandq_u32(PMASK(x2), W2), vandq_u32(PMASK(x3), W3))))
+    unsigned b = MASKS(c0, c1, c2, c3);
+    while (rr - rl >= 16) {
+        const int32_t *src;
+#if KA55
+        intptr_t left = -(intptr_t)((rl - wl) <= (wr - rr));
+        src = (const int32_t *)(((intptr_t)rl & left) | ((intptr_t)(rr - 16) & ~left));
+        rl += 16 & left;
+        rr -= 16 & ~left;
+#else
+        if ((rl - wl) <= (wr - rr)) {
+            src = rl;
+            rl += 16;
+        } else {
+            rr -= 16;
+            src = rr;
+        }
+#endif
+        V4 n0 = vld1q_s32(src), n1 = vld1q_s32(src + 4), n2 = vld1q_s32(src + 8), n3 = vld1q_s32(src + 12);
+        unsigned nb = MASKS(n0, n1, n2, n3);
+        PSTORE_I(c0, b & 15);
+        PSTORE_I(c1, (b >> 4) & 15);
+        PSTORE_I(c2, (b >> 8) & 15);
+        PSTORE_I(c3, b >> 12);
+        c0 = n0; c1 = n1; c2 = n2; c3 = n3;
+        b = nb;
+    }
+    PSTORE_I(c0, b & 15);
+    PSTORE_I(c1, (b >> 4) & 15);
+    PSTORE_I(c2, (b >> 8) & 15);
+    PSTORE_I(c3, b >> 12);
+#undef MASKS
+    while (rr - rl >= 4) {
+        const int32_t *src;
+        if ((rl - wl) <= (wr - rr)) {
+            src = rl;
+            rl += 4;
+        } else {
+            rr -= 4;
+            src = rr;
+        }
+        V4 x0 = vld1q_s32(src);
+        PSTORE(x0);
+    }
+    int32_t tl[8];
+    size_t nt = (size_t)(rr - rl);
+    for (size_t i = 0; i < nt; i++)
+        tl[i] = rl[i];
+    for (size_t i = 0; i < nt; i++) {
+        int32_t x = tl[i];
+        int go = le ? x <= pv : x < pv;
+        if (go)
+            *wl++ = x;
+        else
+            *(wr4-- + 3) = x;
+    }
+    for (int i = 0; i < 64; i += 4) {
+        V4 x = vld1q_s32(sv + i);
+        PSTORE(x);
+    }
 #undef wr
     return (size_t)(wl - a);
 }

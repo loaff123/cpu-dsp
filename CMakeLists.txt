@@ -144,4 +144,6 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CPUFEC_HAVE_LDP_POLICY)
   set_source_files_properties(src/crc.c src/bits.c src/uci_small.c PROPERTIES
                               COMPILE_OPTIONS "--param=aarch64-ldp-policy=never")
 endif()
-if(NOT CPUDSP_NO_SORT) add_subdirectory(sort) endif()   # sorting/selection/search library (sort/)
+if(NOT CPUDSP_NO_SORT)   # sorting/selection/search library
+  add_subdirectory(sort)
+endif()

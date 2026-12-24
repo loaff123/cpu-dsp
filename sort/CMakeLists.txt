@@ -77,7 +77,7 @@ add_library(dsp_sort ${_kobjs})
 add_library(cpudsp::sort ALIAS dsp_sort)
 target_include_directories(dsp_sort PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                                            $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-set_target_properties(dsp_sort PROPERTIES C_VISIBILITY_PRESET hidden
+set_target_properties(dsp_sort PROPERTIES C_VISIBILITY_PRESET hidden EXPORT_NAME sort
                       VERSION ${DSP_SORT_VERSION} SOVERSION 0)
 option(DSP_SORT_LOCALIZE "static library: make internal symbols local (needs objcopy)" ON)
 if(NOT BUILD_SHARED_LIBS AND DSP_SORT_LOCALIZE AND CMAKE_OBJCOPY AND NOT APPLE)
