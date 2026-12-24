@@ -8,6 +8,9 @@
  * scaled by 1/2 relative to the plain one, as in ArmRAL. cf16 computes in
  * float32 and rounds once. */
 #include "compat_int.h"
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FILTER
+#include "dsp/filter.h"
+#endif
 
 static void fir_f32(uint32_t nout, uint32_t step, uint32_t taps, const armral_cmplx_f32_t *x,
                     const armral_cmplx_f32_t *b, armral_cmplx_f32_t *y)
@@ -57,6 +60,30 @@ static void fir_f32(uint32_t nout, uint32_t step, uint32_t taps, const armral_cm
 armral_status armral_fir_filter_cf32(uint32_t size, uint32_t taps, const armral_cmplx_f32_t *input,
                                      const armral_cmplx_f32_t *coeffs, armral_cmplx_f32_t *output)
 {
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FILTER
+    /* cpu-dsp filter/ streaming FIR, y'[m] = sum_k h[k] x[m - k] with
+     * h[k] = b[taps - 1 - k]: ArmRAL's y[n] is y'[n + taps - 1], so the
+     * first taps - 1 inputs only fill the history. */
+    if (taps >= 1 && taps <= DSP_FILT_FIR_MAX_TAPS && size >= 1) {
+        size_t fs = dsp_filt_fir_size(DSP_FILT_CF32_CTAPS, (int)taps);
+        uint8_t *mem = ac_scratch(1, fs + 2 * sizeof(float) * 2 * taps + 64);
+        if (mem) {
+            float *h = (float *)(mem + ((fs + 63) & ~(size_t)63));
+            float *junk = h + 2 * taps;
+            for (uint32_t k = 0; k < taps; k++) {
+                h[2 * k] = coeffs[taps - 1 - k].re;
+                h[2 * k + 1] = coeffs[taps - 1 - k].im;
+            }
+            dsp_filt_fir *f = dsp_filt_fir_init(mem, DSP_FILT_CF32_CTAPS, h, (int)taps);
+            if (f) {
+                if (taps > 1)
+                    dsp_filt_fir_cf32(f, (const float *)input, junk, taps - 1);
+                dsp_filt_fir_cf32(f, (const float *)(input + taps - 1), (float *)output, size);
+                return ARMRAL_SUCCESS;
+            }
+        }
+    }
+#endif
     fir_f32(size, 1, taps, input, coeffs, output);
     return ARMRAL_SUCCESS;
 }
