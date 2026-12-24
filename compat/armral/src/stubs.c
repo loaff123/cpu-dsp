@@ -36,27 +36,3 @@ armral_status armral_mu_law_decompr_14bit( uint32_t n_prb, const armral_compress
     (void)n_prb; (void)src; (void)dst; (void)scale;
     return ARMRAL_UNSUPPORTED;
 }
-
-armral_status armral_dct_create_batch_plan_f16(armral_dct_plan_t **p, int n, int howmany, int istride, int idist, int ostride, int odist)
-{
-    (void)p; (void)n; (void)howmany; (void)istride; (void)idist; (void)ostride; (void)odist;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_dct_execute_f16(const armral_dct_plan_t *p, const armral_half *in, armral_half *out)
-{
-    (void)p; (void)in; (void)out;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_dct_destroy_plan_f16(armral_dct_plan_t **p)
-{
-    (void)p;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_dct_print_plan_f16(armral_dct_plan_t *p)
-{
-    (void)p;
-    return ARMRAL_UNSUPPORTED;
-}

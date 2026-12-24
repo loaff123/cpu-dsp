@@ -488,21 +488,20 @@ static void out_cplx(armral_fft_io_type t, void *y, size_t i, cf v)
     }
 }
 
-/* 2-D on a full complex n0 x n1 array (rows of n1 contiguous) */
-static void fft2(const armral_fft_plan_t *p, cf *a, cf *work)
+/* 2-D on a full complex array of nrow rows of ncol contiguous values:
+ * rp transforms rows (length ncol), cp columns (length nrow). */
+static void fft2(const struct fft1 *rp, const struct fft1 *cp, int nrow, int ncol, cf *a, cf *work)
 {
-    const int n0 = p->n0, n1 = p->n1;
-    if (p->f1)
-        for (int r = 0; r < n0; r++)
-            fft1_exec(p->f1, a + (size_t)r * n1, work);
-    if (n0 > 1) {
-        cf *col = work + fft1_work(p->f0);
-        for (int c = 0; c < n1; c++) {
-            for (int r = 0; r < n0; r++)
-                col[r] = a[(size_t)r * n1 + c];
-            fft1_exec(p->f0, col, work);
-            for (int r = 0; r < n0; r++)
-                a[(size_t)r * n1 + c] = col[r];
+    for (int r = 0; r < nrow; r++)
+        fft1_exec(rp, a + (size_t)r * ncol, work);
+    if (nrow > 1) {
+        cf *col = work + (fft1_work(rp) > fft1_work(cp) ? fft1_work(rp) : fft1_work(cp));
+        for (int c = 0; c < ncol; c++) {
+            for (int r = 0; r < nrow; r++)
+                col[r] = a[(size_t)r * ncol + c];
+            fft1_exec(cp, col, work);
+            for (int r = 0; r < nrow; r++)
+                a[(size_t)r * ncol + c] = col[r];
         }
     }
 }
@@ -515,7 +514,7 @@ armral_status armral_fft_execute(const armral_fft_plan_t *p, const void *x, void
     const size_t n = (size_t)n0 * n1;
     /* 1-D plans keep the transform length in n0 */
     const int twod = p->f1 != NULL;
-    size_t wk = fft1_work(p->f0) + (twod ? fft1_work(p->f1) : 0) + (size_t)n0;
+    size_t wk = fft1_work(p->f0) + (twod ? fft1_work(p->f1) : 0) + (size_t)(n0 > n1 ? n0 : n1);
     cf *a = ac_scratch(3, sizeof(cf) * (n + wk + 8));
     if (!a)
         return ARMRAL_FAIL;
@@ -541,8 +540,12 @@ armral_status armral_fft_execute(const armral_fft_plan_t *p, const void *x, void
                 a[(size_t)r * nl + c] = (cf){v.re, -v.im};
             }
     }
-    if (twod)
-        fft2(p, a, work);
+    /* ArmRAL 26.10: complex-to-complex 2-D plans take n0 as the contiguous
+     * dimension, real transforms n1 (see docs/compatibility.md) */
+    if (twod && p->kind == 0)
+        fft2(p->f0, p->f1, n1, n0, a, work);
+    else if (twod)
+        fft2(p->f1, p->f0, n0, n1, a, work);
     else
         fft1_exec(p->f0, a, work);
     if (p->kind == 0) {
@@ -612,3 +615,90 @@ TYPED_R(f32_cf32, ARMRAL_FFT_IO_R_F32, ARMRAL_FFT_IO_C_F32, float32_t, armral_cm
 TYPED_R(f16_cf32, ARMRAL_FFT_IO_R_F16, ARMRAL_FFT_IO_C_F32, armral_half, armral_cmplx_f32_t, ARMRAL_FFT_FORWARDS)
 TYPED_R(cf32_f32, ARMRAL_FFT_IO_C_F32, ARMRAL_FFT_IO_R_F32, armral_cmplx_f32_t, float32_t, ARMRAL_FFT_BACKWARDS)
 TYPED_R(cf32_f16, ARMRAL_FFT_IO_C_F32, ARMRAL_FFT_IO_R_F16, armral_cmplx_f32_t, armral_half, ARMRAL_FFT_BACKWARDS)
+
+/* ---- DCT-II, f16 (ArmRAL: y_k = 2 sum_j x_j cos(pi k (2j + 1) / 2n)),
+ * batched with strides. Makhoul's algorithm: one complex FFT of length n
+ * on the even/odd reordered input, then a twiddle. ---- */
+#include <stdio.h>
+struct armral_dct_plan_t {
+    int n, howmany, istride, idist, ostride, odist;
+    struct fft1 *f;
+    cf *tw;                              /* 2 exp(-i pi k / 2n) */
+};
+
+armral_status armral_dct_create_batch_plan_f16(armral_dct_plan_t **p, int n, int howmany, int istride,
+                                               int idist, int ostride, int odist)
+{
+    if (!p)
+        return ARMRAL_ARGUMENT_ERROR;
+    *p = NULL;
+#if !AC_NEON_FP16 && defined(__aarch64__)
+    (void)n; (void)howmany; (void)istride; (void)idist; (void)ostride; (void)odist;
+    return ARMRAL_FP16_NOT_ENABLED;
+#else
+    if (n < 1 || howmany < 1)
+        return ARMRAL_UNSUPPORTED;
+    armral_dct_plan_t *q = calloc(1, sizeof *q);
+    if (!q)
+        return ARMRAL_FAIL;
+    *q = (armral_dct_plan_t){n, howmany, istride, idist, ostride, odist, fft1_new(n, -1),
+                             malloc(sizeof(cf) * (size_t)n)};
+    if (!q->f || !q->tw) {
+        fft1_free(q->f);
+        free(q->tw);
+        free(q);
+        return ARMRAL_FAIL;
+    }
+    for (int k = 0; k < n; k++)
+        q->tw[k] = (cf){(float)(2 * cos(M_PI * k / (2.0 * n))), (float)(-2 * sin(M_PI * k / (2.0 * n)))};
+    *p = q;
+    return ARMRAL_SUCCESS;
+#endif
+}
+
+armral_status armral_dct_execute_f16(const armral_dct_plan_t *p, const armral_half *in, armral_half *out)
+{
+    if (!p || !in || !out)
+        return ARMRAL_ARGUMENT_ERROR;
+    const int n = p->n;
+    cf *v = ac_scratch(3, sizeof(cf) * (2 * (size_t)n + fft1_work(p->f) + 8));
+    if (!v)
+        return ARMRAL_FAIL;
+    cf *work = v + n;
+    for (int b = 0; b < p->howmany; b++) {
+        const armral_half *x = in + (size_t)b * p->idist;
+        for (int j = 0; 2 * j < n; j++)
+            v[j] = (cf){ac_h2f(x[(size_t)(2 * j) * p->istride]), 0};
+        for (int j = 0; 2 * j + 1 < n; j++)
+            v[n - 1 - j] = (cf){ac_h2f(x[(size_t)(2 * j + 1) * p->istride]), 0};
+        fft1_exec(p->f, v, work);
+        armral_half *y = out + (size_t)b * p->odist;
+        for (int k = 0; k < n; k++)
+            y[(size_t)k * p->ostride] = ac_f2h(v[k].re * p->tw[k].re - v[k].im * p->tw[k].im);
+    }
+    return ARMRAL_SUCCESS;
+}
+
+armral_status armral_dct_destroy_plan_f16(armral_dct_plan_t **p)
+{
+    if (!p)
+        return ARMRAL_ARGUMENT_ERROR;
+    if (*p) {
+        fft1_free((*p)->f);
+        free((*p)->tw);
+        free(*p);
+    }
+    *p = NULL;
+    return ARMRAL_SUCCESS;
+}
+
+armral_status armral_dct_print_plan_f16(armral_dct_plan_t *p)
+{
+    if (!p)
+        return ARMRAL_ARGUMENT_ERROR;
+    printf("cpu-dsp DCT-II f16: n=%d howmany=%d istride=%d idist=%d ostride=%d odist=%d "
+           "(Makhoul, complex FFT of length %d%s)\n",
+           p->n, p->howmany, p->istride, p->idist, p->ostride, p->odist, p->n,
+           p->f->m ? ", Bluestein" : "");
+    return ARMRAL_SUCCESS;
+}

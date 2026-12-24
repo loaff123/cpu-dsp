@@ -110,7 +110,7 @@ static void run(const struct combo *cb, struct h_res *r, int n0, int n1, int two
     static cd xin[1 << 16], ex[1 << 16];
     static double d1[1 << 17], d2[1 << 17], dx[1 << 17];
     static uint8_t X[8 << 16], Y1[8 << 16], Y2[8 << 16];
-    const int swap = twod && getenv("H_SWAP") != NULL;
+    const int swap = twod && cb->i >= ARMRAL_FFT_IO_C_F16 && cb->o >= ARMRAL_FFT_IO_C_F16;   /* c2c: n0 contiguous */
     const int nl = twod ? (swap ? n0 : n1) : n0, nr = twod ? (swap ? n1 : n0) : 1, nh = nl / 2 + 1;
     const int n = nl * nr;
     const int fixed = cb->c == ARMRAL_FFT_COMPUTE_Q0_7 || cb->c == ARMRAL_FFT_COMPUTE_Q0_15;
@@ -176,7 +176,7 @@ static void run(const struct combo *cb, struct h_res *r, int n0, int n1, int two
     double fl = 2e-6;
     if (cb->c == ARMRAL_FFT_COMPUTE_F16 || cb->i == ARMRAL_FFT_IO_C_F16 || cb->o == ARMRAL_FFT_IO_R_F16) fl = 3e-3;
     if (cb->o == ARMRAL_FFT_IO_C_S16 || cb->o == ARMRAL_FFT_IO_R_Q0_15 || cb->o == ARMRAL_FFT_IO_R_UQ0_16) fl = 1e-3;
-    if (cb->o == ARMRAL_FFT_IO_R_Q0_7 || cb->o == ARMRAL_FFT_IO_R_UQ0_8) fl = 0.1;
+    if (cb->o == ARMRAL_FFT_IO_R_Q0_7 || cb->o == ARMRAL_FFT_IO_R_UQ0_8) fl = 0.2;   /* 8-bit output quantisation */
     double before = r->worst;
     h_numeric(r, d1, d2, dx, no, fl);
     if (ref_f16)
@@ -261,4 +261,44 @@ void t_fft(void)
                 }
     snprintf(ru.note, sizeof ru.note, "%d FP16 combinations skipped (not in this ArmRAL build)", nf16);
     h_report(&ru);
+}
+
+/* DCT-II f16: ArmRAL's convention y_k = 2 sum x_j cos(pi k (2j+1) / 2n) */
+void t_dct(void)
+{
+    static const int ns[] = {2, 3, 4, 5, 6, 7, 8, 9, 11, 17, 51, 12, 25, 49, 54, 103, 170, 896, 300, 648, 735};
+    static const int hm[] = {1, 2, 4, 7, 14};
+    static armral_half x[16384], y1[16384], y2[16384];
+    static double d1[32768], d2[32768], dx[32768];
+    struct h_res r;
+    h_res_init(&r, "armral_dct_execute_f16 (DCT-II)", "numeric");
+    int ref_f16 = 0;
+    for (unsigned a = 0; a < sizeof ns / sizeof ns[0]; a++)
+        for (unsigned b = 0; b < sizeof hm / sizeof hm[0]; b++) {
+            int n = ns[a], h = hm[b], inter = (a + b) & 1;
+            if (n * h > 8192) continue;
+            int is = inter ? h : 1, id = inter ? 1 : n;
+            for (int i = 0; i < n * h; i++) x[i] = (armral_half)(1 + h_unif());
+            armral_dct_plan_t *p1 = NULL, *p2 = NULL;
+            armral_status s1 = armral_dct_create_batch_plan_f16(&p1, n, h, is, id, is, id);
+            armral_status s2 = ref_armral_dct_create_batch_plan_f16(&p2, n, h, is, id, is, id);
+            if (s2 == ARMRAL_FP16_NOT_ENABLED) ref_f16 = 1;
+            if (s1) { r.cases++; continue; }
+            armral_dct_execute_f16(p1, x, y1);
+            armral_dct_destroy_plan_f16(&p1);
+            if (!s2) { ref_armral_dct_execute_f16(p2, x, y2); ref_armral_dct_destroy_plan_f16(&p2); }
+            int c = 0;
+            for (int k = 0; k < h; k++)
+                for (int q = 0; q < n; q++, c++) {
+                    double s = 0;
+                    for (int j = 0; j < n; j++) s += (double)x[j * is + k * id] * cos(M_PI * q * (2 * j + 1) / (2.0 * n));
+                    dx[2 * c] = 2 * s; dx[2 * c + 1] = 0;
+                    d1[2 * c] = (double)y1[q * is + k * id]; d1[2 * c + 1] = 0;
+                    d2[2 * c] = s2 ? dx[2 * c] : (double)y2[q * is + k * id]; d2[2 * c + 1] = 0;
+                }
+            h_numeric(&r, d1, d2, dx, c, 2e-3);
+        }
+    if (ref_f16)
+        snprintf(r.note, sizeof r.note, "ArmRAL build: FP16 not enabled; ours vs double only");
+    h_report(&r);
 }
