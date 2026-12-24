@@ -16,6 +16,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include "compat_int.h"
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FFT
+#include "dsp/fft.h"
+#endif
 
 typedef struct { float re, im; } cf;
 
@@ -40,6 +43,9 @@ struct armral_fft_plan_t {
     armral_fft_compute_type comp;
     int kind;                            /* 0 c2c, 1 r2c, 2 c2r */
     struct fft1 *f0, *f1;                /* f0: length n0 (columns), f1: length n1 (rows) */
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FFT
+    dsp_fft_plan *d;                     /* cpu-dsp fft/ plan for the sizes it supports */
+#endif
 };
 
 static void fft1_free(struct fft1 *f)
@@ -351,6 +357,28 @@ static armral_status create(armral_fft_plan_t **p, int n0, int n1, armral_fft_di
     q->out = out;
     q->comp = comp;
     q->kind = is_real(in) ? 1 : is_real(out) ? 2 : 0;
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FFT
+    /* cpu-dsp's FFT library for 1-D cf32 / cs16 / real f32 transforms of
+     * the sizes it supports; the engine below covers everything else. */
+    if (!twod) {
+        dsp_fft_type t = (dsp_fft_type)-1;
+        if (in == ARMRAL_FFT_IO_C_F32 && out == ARMRAL_FFT_IO_C_F32)
+            t = DSP_FFT_CF32;
+        else if (in == ARMRAL_FFT_IO_C_S16 && out == ARMRAL_FFT_IO_C_S16)
+            t = DSP_FFT_CS16;
+        else if ((in == ARMRAL_FFT_IO_R_F32 && out == ARMRAL_FFT_IO_C_F32) ||
+                 (in == ARMRAL_FFT_IO_C_F32 && out == ARMRAL_FFT_IO_R_F32))
+            t = DSP_FFT_RF32;
+        if ((int)t >= 0 && dsp_fft_supported(n0, t)) {
+            /* ArmRAL's cs16 transform is unnormalised and saturating: shift 0,
+             * float internally, one rounding */
+            dsp_fft_opts o = {.shift = 0, .core = DSP_FFT_CORE_AUTO,
+                              .flags = t == DSP_FFT_CS16 ? DSP_FFT_FLOAT_INTERNAL : 0};
+            q->d = dsp_fft_plan_create(n0, t, dir == ARMRAL_FFT_FORWARDS ? DSP_FFT_FORWARD : DSP_FFT_INVERSE,
+                                       t == DSP_FFT_CS16 ? &o : NULL);
+        }
+    }
+#endif
     q->f0 = fft1_new(n0, dir);
     q->f1 = twod ? fft1_new(n1, dir) : NULL;
     if (!q->f0 || (twod && !q->f1)) {
@@ -407,6 +435,9 @@ armral_status armral_fft_destroy_plan(armral_fft_plan_t **p)
     if (*p) {
         fft1_free((*p)->f0);
         fft1_free((*p)->f1);
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FFT
+        dsp_fft_plan_destroy((*p)->d);
+#endif
         free(*p);
     }
     *p = NULL;
@@ -510,6 +541,14 @@ armral_status armral_fft_execute(const armral_fft_plan_t *p, const void *x, void
 {
     if (!p || !x || !y)
         return ARMRAL_ARGUMENT_ERROR;
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FFT
+    if (p->d) {
+        void *w = ac_scratch(2, dsp_fft_work_size(p->d) + 16);
+        if (!w)
+            return ARMRAL_FAIL;
+        return dsp_fft_execute_ws(p->d, x, y, w) ? ARMRAL_FAIL : ARMRAL_SUCCESS;
+    }
+#endif
     const int n0 = p->n0, n1 = p->n1;
     const size_t n = (size_t)n0 * n1;
     /* 1-D plans keep the transform length in n0 */
