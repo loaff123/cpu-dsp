@@ -291,7 +291,7 @@ armral_status armral_cmplx_vecdot_f16_2(uint32_t n, const armral_half *a_re, con
 
 /* ---- int16 dot products, 64-bit ---- */
 static void dot64(uint32_t n, const int16_t *ar, const int16_t *ai, const int16_t *br,
-                  const int16_t *bi, int stride, int16_t *cr, int16_t *ci)
+                  const int16_t *bi, int stride, int wrap, int16_t *cr, int16_t *ci)
 {
     int64_t sr = 0, si = 0;
     uint32_t i = 0;
@@ -334,14 +334,28 @@ static void dot64(uint32_t n, const int16_t *ar, const int16_t *ai, const int16_
         sr += (int64_t)xr * yr - (int64_t)xi * yi;
         si += (int64_t)xr * yi + (int64_t)xi * yr;
     }
-    *cr = ac_sat16(sr >> 15);
-    *ci = ac_sat16(si >> 15);
+    /* vecdot: ArmRAL narrows to int32 (wrapping) before saturating;
+     * mat-vec saturates throughout */
+    sr >>= 15;
+    si >>= 15;
+    if (wrap) {
+        sr = (int32_t)(uint32_t)(uint64_t)sr;
+        si = (int32_t)(uint32_t)(uint64_t)si;
+    }
+    *cr = ac_sat16(sr);
+    *ci = ac_sat16(si);
+}
+
+void ac_dot_i16_sat(uint32_t n, const armral_cmplx_int16_t *a, const armral_cmplx_int16_t *b,
+                    armral_cmplx_int16_t *c)
+{
+    dot64(n, &a->re, &a->im, &b->re, &b->im, 2, 0, &c->re, &c->im);
 }
 
 armral_status armral_cmplx_vecdot_i16(uint32_t n, const armral_cmplx_int16_t *a,
                                       const armral_cmplx_int16_t *b, armral_cmplx_int16_t *c)
 {
-    dot64(n, &a->re, &a->im, &b->re, &b->im, 2, &c->re, &c->im);
+    dot64(n, &a->re, &a->im, &b->re, &b->im, 2, 1, &c->re, &c->im);
     return ARMRAL_SUCCESS;
 }
 
@@ -349,7 +363,7 @@ armral_status armral_cmplx_vecdot_i16_2(uint32_t n, const int16_t *a_re, const i
                                         const int16_t *b_re, const int16_t *b_im, int16_t *c_re,
                                         int16_t *c_im)
 {
-    dot64(n, a_re, a_im, b_re, b_im, 1, c_re, c_im);
+    dot64(n, a_re, a_im, b_re, b_im, 1, 1, c_re, c_im);
     return ARMRAL_SUCCESS;
 }
 

@@ -67,6 +67,10 @@ struct lte_turbo_dec *ac_turbo_dec(void);
 /* Thread-local scratch of at least n bytes (64-byte aligned), reused. */
 void *ac_scratch(int slot, size_t n);
 
+/* int16 complex dot product, 64-bit, saturating (matrix-vector rows) */
+void ac_dot_i16_sat(uint32_t n, const armral_cmplx_int16_t *a, const armral_cmplx_int16_t *b,
+                    armral_cmplx_int16_t *c);
+
 /* ---- CRC ---- */
 int ac_crc_len(armral_crc_type t);
 uint32_t ac_crc_bits(armral_crc_type t, const uint8_t *packed, uint32_t nbits);

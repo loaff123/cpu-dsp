@@ -348,7 +348,7 @@ armral_status armral_cmplx_mat_vec_mult_i16(uint16_t m, uint16_t n, const armral
                                             const armral_cmplx_int16_t *x, armral_cmplx_int16_t *y)
 {
     for (uint32_t r = 0; r < m; r++)
-        armral_cmplx_vecdot_i16(n, a + (size_t)r * n, x, y + r);
+        ac_dot_i16_sat(n, a + (size_t)r * n, x, y + r);
     return ARMRAL_SUCCESS;
 }
 

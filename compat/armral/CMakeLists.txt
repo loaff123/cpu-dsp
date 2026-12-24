@@ -23,7 +23,7 @@ set(ARMRAL_COMPAT_REF_CXX_LINK "" CACHE STRING
 
 set(_ac ${CMAKE_CURRENT_SOURCE_DIR})
 set(ARMRAL_COMPAT_SOURCES
-  src/common.c src/crc.c src/ldpc.c src/polar.c src/turbo.c src/tbcc.c src/vec.c src/matmul.c src/matinv.c src/solve.c src/svd.c src/stubs.c)
+  src/common.c src/crc.c src/ldpc.c src/polar.c src/turbo.c src/tbcc.c src/vec.c src/matmul.c src/matinv.c src/solve.c src/svd.c src/lowphy.c src/stubs.c)
 
 add_library(armral_compat_obj OBJECT ${ARMRAL_COMPAT_SOURCES})
 target_include_directories(armral_compat_obj
