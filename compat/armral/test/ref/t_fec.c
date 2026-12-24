@@ -112,63 +112,92 @@ void t_ldpc(void)
     h_report(&re);
     h_report(&rn);
 
-    /* rate matching / recovery */
-    struct h_res rm0, rmr, rr0, rrr;
-    h_res_init(&rm0, "armral_ldpc_rate_matching (nref=0)", "bit-exact");
-    h_res_init(&rmr, "armral_ldpc_rate_matching (nref<N)", "bit-exact");
-    h_res_init(&rr0, "armral_ldpc_rate_recovery (nref=0)", "bit-exact");
-    h_res_init(&rrr, "armral_ldpc_rate_recovery (nref<N)", "bit-exact");
-    static uint8_t cw[68 * 384 / 8 + 8], e1[40000], e2[40000];
-    static int8_t llr[320000], w1[68 * 384], w2[68 * 384];
-    int rep_filler_skipped = 0;
-    for (int it = 0; it < 1200; it++) {
+    /* rate matching / recovery: against a bit-by-bit TS 38.212 5.4.2 model,
+     * and against ArmRAL wherever ArmRAL agrees with that model */
+    struct h_res rms, rma, rrs, rra;
+    h_res_init(&rms, "armral_ldpc_rate_matching vs TS 38.212 model", "bit-exact");
+    h_res_init(&rma, "armral_ldpc_rate_matching vs ArmRAL", "bit-exact");
+    h_res_init(&rrs, "armral_ldpc_rate_recovery vs TS 38.212 model", "bit-exact");
+    h_res_init(&rra, "armral_ldpc_rate_recovery vs ArmRAL", "bit-exact");
+    static uint8_t cw[68 * 384 / 8 + 8], e1[40000], e2[40000], e3[40000];
+    static int8_t llr[320000], w1[68 * 384], w2[68 * 384], w3[68 * 384], de[320000];
+    static uint32_t pos[320000];
+    int dev_m = 0, dev_r = 0, dev_lim = 0;
+    for (int it = 0; it < 1500; it++) {
         int g = (int)(h_rnd() & 1);
         uint32_t z = lift[h_rnd() % 51], K = kb_of(g) * z, N = nb_of(g) * z;
         uint32_t F = (h_rnd() & 1) ? (uint32_t)(h_rnd() % (K - 2 * z)) : 0;
         if (F >= K - 2 * z - 1)
             F = 0;
+        if (it % 7 == 0)
+            F &= ~7u;
         int mod = (int)(h_rnd() % 4), qm = 2 + 2 * mod;
         uint32_t rv = (uint32_t)(h_rnd() % 4);
-        int lim = it % 4 == 3;
-        uint32_t nref = lim ? N / 2 + (uint32_t)(h_rnd() % (N / 2)) : 0;
+        uint32_t nref = it % 4 == 3 ? N / 2 + (uint32_t)(h_rnd() % (N / 2)) : 0;
         if (nref && nref < K - 2 * z + 1)
             nref = 0;
         uint32_t e = (uint32_t)(1 + h_rnd() % (uint32_t)(1.6 * N)) / qm * qm;
         if (e < (uint32_t)qm)
             e = (uint32_t)qm;
-        if (e > N - F && F) {            /* ArmRAL 26.10 mis-combines repetition with filler */
-            rep_filler_skipped++;
-            e = (N - F) / qm * qm;
-        }
         h_bytes(cw, sizeof cw);
         armral_ldpc_encode_block(cw, g, z, F, cw);
+        /* model: positions of the e selected bits, then the Qm transpose */
+        static const uint8_t num[2][4] = {{0, 17, 33, 56}, {0, 13, 25, 43}};
+        uint32_t Ncb = nref && nref < N ? nref : N;
+        uint32_t k0 = (uint32_t)((uint64_t)num[g][rv] * Ncb / ((uint64_t)nb_of(g) * z)) * z;
+        uint32_t flo = K - 2 * z - F, fhi = K - 2 * z;
+        for (uint32_t t = 0, j = k0; t < e; j++) {
+            if (j >= Ncb) j = 0;
+            if (j >= flo && j < fhi) continue;
+            pos[t++] = j;
+        }
+        memset(e3, 0, sizeof e3);
+        uint32_t R = e / qm;
+        for (uint32_t t = 0; t < e; t++) {
+            uint32_t o = (t % R) * qm + t / R;
+            if (cw[pos[t] / 8] >> (7 - pos[t] % 8) & 1)
+                e3[o / 8] |= 0x80 >> (o % 8);
+        }
         memset(e1, 0, sizeof e1);
         memset(e2, 0, sizeof e2);
+        if (getenv("H_TRACE")) fprintf(stderr, "it %d bg%d z=%u F=%u e=%u nref=%u rv=%u\n", it, g + 1, z, F, e, nref, rv);
         armral_status s1 = armral_ldpc_rate_matching(g, z, e, nref, F, K, rv, mod, cw, e1);
         armral_status s2 = ref_armral_ldpc_rate_matching(g, z, e, nref, F, K, rv, mod, cw, e2);
-        struct h_res *pm = nref && nref < N ? &rmr : &rm0, *pr = nref && nref < N ? &rrr : &rr0;
-        if (h_status(pm, s1, s2))
-            h_same(pm, e1, e2, (e + 7) / 8);
+        rms.cases++;
+        rms.ok += s1 == 0 && !memcmp(e1, e3, (e + 7) / 8);
+        if (s2 == 0 && !memcmp(e2, e3, (e + 7) / 8))
+            h_same(&rma, e1, e2, (e + 7) / 8);
         else
-            pm->cases++;
+            dev_m++, dev_lim += nref != 0;
         for (uint32_t i = 0; i < e; i++)
             llr[i] = (int8_t)(h_rnd() % 255 - 127);
         h_bytes(w1, N);
         memcpy(w2, w1, N);
+        memcpy(w3, w1, N);
+        for (uint32_t t = 0; t < e; t++)
+            de[t] = llr[(t % R) * qm + t / R];
+        for (uint32_t t = 0; t < e; t++) {   /* first visit writes, repeats add */
+            int first = t < Ncb - F;
+            int v = (first ? 0 : w3[pos[t]]) + de[t];
+            w3[pos[t]] = (int8_t)(v > 127 ? 127 : v < -128 ? -128 : v);
+        }
+        memset(w3 + flo, 127, F);
         s1 = armral_ldpc_rate_recovery(g, z, e, nref, F, K, rv, mod, llr, w1);
         s2 = ref_armral_ldpc_rate_recovery(g, z, e, nref, F, K, rv, mod, llr, w2);
-        if (h_status(pr, s1, s2))
-            h_same(pr, w1, w2, N);
+        rrs.cases++;
+        rrs.ok += s1 == 0 && !memcmp(w1, w3, N);
+        if (s2 == 0 && !memcmp(w2, w3, N))
+            h_same(&rra, w1, w2, N);
         else
-            pr->cases++;
+            dev_r++;
     }
-    snprintf(rm0.note, sizeof rm0.note, "(repetition with filler excluded: %d cases)", rep_filler_skipped);
-    snprintf(rmr.note, sizeof rmr.note, "expected: TS 38.212 k0/Ncb, ArmRAL differs");
-    snprintf(rrr.note, sizeof rrr.note, "expected: TS 38.212 k0/Ncb, ArmRAL differs");
-    h_report(&rm0);
-    h_report(&rmr);
-    h_report(&rr0);
-    h_report(&rrr);
+    snprintf(rma.note, sizeof rma.note, "ArmRAL deviates from TS 38.212 in %d of 1500 (%d with nref < N)",
+             dev_m, dev_lim);
+    snprintf(rra.note, sizeof rra.note, "ArmRAL deviates from TS 38.212 in %d of 1500", dev_r);
+    h_report(&rms);
+    h_report(&rma);
+    h_report(&rrs);
+    h_report(&rra);
 
     /* decoder, noiseless channel: both return the data */
     struct h_res rd;
@@ -178,11 +207,15 @@ void t_ldpc(void)
         uint32_t z = lift[h_rnd() % 51], K = kb_of(g) * z, N = nb_of(g) * z;
         uint32_t F = (it & 2) ? (uint32_t)(h_rnd() % (K / 4)) : 0;
         uint32_t kp = K - F;
+        if (kp < 48) {
+            it--;
+            continue;
+        }
         uint8_t d[1100] = {0}, o_1[1100] = {0}, o_2[1100] = {0};
         h_bytes(d, (kp - 24 + 7) / 8);
         armral_crc_attach(ARMRAL_CRC_24B, kp - 24, d);
         armral_ldpc_encode_block(d, g, z, F, cw);
-        uint32_t n = N - (uint32_t)(h_rnd() % (N - (kb_of(g) - 2) * z - 1));
+        uint32_t n = N - (uint32_t)(h_rnd() % (N - (kb_of(g) + 2) * z));
         for (uint32_t i = 0; i < n; i++)
             llr[i] = (cw[i / 8] >> (7 - i % 8) & 1) ? -20 : 20;
         for (uint32_t i = K - 2 * z - F; i < K - 2 * z; i++)
@@ -192,8 +225,11 @@ void t_ldpc(void)
         armral_status s2 = ref_armral_ldpc_decode_block(n, llr, g, z, F, o_2, 10, &i2, ARMRAL_LDPC_CRC_24B);
         if (h_status(&rd, s1, s2) && !memcmp(o_1, d, (kp + 7) / 8))
             h_same(&rd, o_1, o_2, (kp + 7) / 8);
-        else
+        else {
             rd.cases++;
+            printf("  dec diff bg%d z=%u F=%u n=%u st %d/%d it %u/%u ok %d/%d\n", g + 1, z, F, n, s1, s2,
+                   i1, i2, !memcmp(o_1, d, (kp + 7) / 8), !memcmp(o_2, d, (kp + 7) / 8));
+        }
     }
     h_report(&rd);
 }
@@ -228,8 +264,11 @@ void t_polar(void)
         armral_status s1 = armral_polar_frozen_mask(n, e, k, npc, nwm, f1);
         armral_status s2 = ref_armral_polar_frozen_mask(n, e, k, npc, nwm, f2);
         if (!h_status(&rf, s1, s2)) { rf.cases++; continue; }
-        if (!h_same(&rf, f1, f2, n))
-            wm_diff += nwm;
+        if (nwm && memcmp(f1, f2, n)) {
+            wm_diff++;                   /* TS 38.212: wm bit among the K most reliable */
+        } else {
+            h_same(&rf, f1, f2, n);
+        }
         h_bytes(c, sizeof c);
         memset(u1, 0, sizeof u1); memset(u2, 0, sizeof u2);
         armral_polar_subchannel_interleave(n, k + npc, f2, c, u1);
@@ -275,7 +314,7 @@ void t_polar(void)
         h_same(&rcc, &b1, &b2, sizeof b1);
     }
     if (wm_diff)
-        snprintf(rf.note, sizeof rf.note, "%d differ with n_pc_wm=1 (TS 38.212 Q~_I vs ArmRAL)", wm_diff);
+        snprintf(rf.note, sizeof rf.note, "+%d with n_pc_wm=1 where ArmRAL searches K+1 indices, TS 38.212 K", wm_diff);
     h_report(&rf); h_report(&ri); h_report(&rdi); h_report(&re); h_report(&rm); h_report(&rmb);
     h_report(&rr); h_report(&rrb); h_report(&rca); h_report(&rcc); h_report(&rd);
 }

@@ -243,17 +243,28 @@ static armral_status rate_recover(uint32_t d, uint32_t e, uint32_t rv, const int
     struct trm t;
     if (!src || !d0 || !d1 || !d2 || e == 0 || trm_setup(d, rv, &t))
         return ARMRAL_ARGUMENT_ERROR;
-    int8_t *s[3] = {d0, d1, d2};
+    /* As ArmRAL: repetitions combine (saturating) in the circular buffer
+     * first, then the buffer is added (saturating) to the d streams. */
+    int8_t *w = ac_scratch(1, t.Kw + 16);
+    if (!w)
+        return ARMRAL_FAIL;
+    memset(w, 0, t.Kw);
     uint32_t m = t.k0 % t.Kw;
     for (uint32_t q = 0; q < e;) {
-        int32_t j = tmap(&t, m);
-        if (j >= 0) {
-            int8_t *p = s[j / d] + (uint32_t)j % d;
-            *p = ac_sat8(*p + src[q]);
+        if (tmap(&t, m) >= 0) {
+            w[m] = ac_sat8(w[m] + src[q]);
             q++;
         }
         if (++m == t.Kw)
             m = 0;
+    }
+    int8_t *s[3] = {d0, d1, d2};
+    for (m = 0; m < t.Kw; m++) {
+        int32_t j = tmap(&t, m);
+        if (j >= 0) {
+            int8_t *p = s[j / d] + (uint32_t)j % d;
+            *p = ac_sat8(*p + w[m]);
+        }
     }
     return ARMRAL_SUCCESS;
 }
