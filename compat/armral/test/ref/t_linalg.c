@@ -357,11 +357,13 @@ void t_svd(void)
     static double ds[256], d1[512], d2[512], dx[512];
     static uint8_t buf[1 << 20];
     for (int it = 0; it < 80; it++) {
-        int n = 1 + (int)(h_rnd() % 16), m = n + (int)(h_rnd() % 48);
+        int n = 2 + (int)(h_rnd() % 15), m = n + (int)(h_rnd() % 48);   /* ArmRAL crashes on n = 1 */
         for (int i = 0; i < m * n; i++) { A[i].re = (float)h_gauss(); A[i].im = (float)h_gauss(); }
         memcpy(A1, A, sizeof(A[0]) * m * n);
         memcpy(A2, A, sizeof(A[0]) * m * n);
+        if (getenv("H_TRACE")) fprintf(stderr, "svd m=%d n=%d\n", m, n);
         armral_status s1 = armral_svd_cf32(true, m, n, A1, S1, U1, V1);
+        if (getenv("H_TRACE")) fprintf(stderr, " ours ok\n");
         armral_status s2 = ref_armral_svd_cf32(true, m, n, A2, S2, U2, V2);
         if (!h_status(&rs, s1, s2)) { rs.cases++; continue; }
         dsvd_values(m, n, A, ds);
