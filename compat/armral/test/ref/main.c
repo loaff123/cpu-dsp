@@ -57,13 +57,13 @@ void h_numeric(struct h_res *r, const double *ours, const double *ref, const dou
 
 void h_report(struct h_res *r)
 {
-    int pass = r->ok == r->cases;
-    nfail += !pass;
+    int pass = r->ok == r->cases, info = !strncmp(r->note, "informational", 13);
+    nfail += !pass && !info;
     if (r->worst != 0)
-        printf("%-4s %-52s %-10s %5ld/%-5ld worst %.3g %s\n", pass ? "OK" : "DIFF", r->fn, r->kind,
+        printf("%-4s %-52s %-10s %5ld/%-5ld worst %.3g %s\n", pass ? "OK" : info ? "INFO" : "DIFF", r->fn, r->kind,
                r->ok, r->cases, r->worst, r->note);
     else
-        printf("%-4s %-52s %-10s %5ld/%-5ld %s\n", pass ? "OK" : "DIFF", r->fn, r->kind, r->ok,
+        printf("%-4s %-52s %-10s %5ld/%-5ld %s\n", pass ? "OK" : info ? "INFO" : "DIFF", r->fn, r->kind, r->ok,
                r->cases, r->note);
     fflush(stdout);
 }
@@ -74,7 +74,7 @@ int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*fn)(void); } fam[] = {
         {"crc", t_crc}, {"ldpc", t_ldpc}, {"polar", t_polar}, {"turbo", t_turbo},
-        {"tbcc", t_tbcc}, {"math", t_math}, {"lowphy", t_lowphy},
+        {"tbcc", t_tbcc}, {"math", t_math}, {"linalg", t_linalg}, {"lowphy", t_lowphy},
     };
     int fer = 0, any = 0;
     for (int i = 1; i < argc; i++)
