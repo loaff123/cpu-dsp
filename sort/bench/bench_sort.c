@@ -126,6 +126,7 @@ int main(int argc, char **argv)
         dsp_sort_i32(i32, n, 0, tmp);
         dsp_sort_i32(i32 + n, n, 0, tmp);
     }
+    (void)dsp_sort_variant();          /* one-time CPU detection outside the region */
     double t0 = now();
     trace_begin();
 #define EACH for (size_t r = 0; r < reps; r++)

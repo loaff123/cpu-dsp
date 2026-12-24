@@ -33,10 +33,13 @@ def disasm(binary):
     out = subprocess.run(['aarch64-linux-gnu-objdump', '-d', '--no-show-raw-insn', binary],
                          capture_output=True, text=True, check=True).stdout
     ins, cond, syms = {}, [], {}
+    global SYMLIST
+    SYMLIST = []
     for ln in out.splitlines():
         m = re.match(r'^([0-9a-f]+) <(.*)>:$', ln)
         if m:
             syms[m.group(2)] = int(m.group(1), 16)
+            SYMLIST.append((int(m.group(1), 16), m.group(2)))
             continue
         m = re.match(r'^\s+([0-9a-f]+):\t(\S+)\s*(.*)$', ln)
         if not m:
@@ -111,6 +114,17 @@ def run(argv):
                 else:
                     cur.append(base + int(ln, 16))
     res = {'instructions': count, 'branches': nconds, 'mispredicts': mis, 'chunks': len(chunks)}
+    if os.environ.get('MCA_FUNCS'):
+        import bisect, collections
+        starts = sorted(SYMLIST)
+        keys = [a for a, _ in starts]
+        cnt = collections.Counter()
+        for ch in chunks:
+            for pc in ch:
+                cnt[starts[bisect.bisect_right(keys, pc) - 1][1]] += 1
+        tot = sum(cnt.values()) or 1
+        for nm, c in cnt.most_common(12):
+            sys.stderr.write('  %-36s %5.1f%%\n' % (nm, 100.0 * c / tot))
     for cpu in ('cortex-a55', 'cortex-a78'):
         ci = cc = 0
         for ch in chunks:

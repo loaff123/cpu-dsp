@@ -94,9 +94,11 @@ static void sort32(uint32_t *a, size_t n, int kind, unsigned flags, void *tmp)
             return;
         }
     }
-    dsp_xform32u(a, n, kind, desc, 0, 0);
+    if (kind || desc)
+        dsp_xform32u(a, n, kind, desc, 0, 0);
     dsp_kern_get()->sort32((int32_t *)a, n);
-    dsp_xform32u(a, n, kind, desc, 1, 0);
+    if (kind || desc)
+        dsp_xform32u(a, n, kind, desc, 1, 0);
 }
 
 static void sort64(uint64_t *a, size_t n, int kind, unsigned flags, void *tmp)
@@ -114,9 +116,11 @@ static void sort64(uint64_t *a, size_t n, int kind, unsigned flags, void *tmp)
             return;
         }
     }
-    dsp_xform64u(a, n, kind, desc, 0, 0);
+    if (kind || desc)
+        dsp_xform64u(a, n, kind, desc, 0, 0);
     dsp_kern_get()->sort64((int64_t *)a, n);
-    dsp_xform64u(a, n, kind, desc, 1, 0);
+    if (kind || desc)
+        dsp_xform64u(a, n, kind, desc, 1, 0);
 }
 
 void dsp_sort_i32(int32_t *a, size_t n, unsigned flags, void *tmp) { sort32((uint32_t *)a, n, 0, flags, tmp); }

@@ -24,6 +24,9 @@
 static _Atomic int forced;            /* 0 auto, 1 in-order, 2 ooo, 3 scalar */
 static _Atomic int state;             /* 0 not initialized, 1 busy, 2 ready */
 static const struct dsp_kern *uniform;
+/* fast path: the kernel table to use when it does not depend on the CPU
+ * (forced, or all cores of one class); NULL otherwise or before init */
+static const struct dsp_kern *_Atomic fixed;
 #if DSP_ARM
 static const struct dsp_kern *percpu[MAXCPU];
 #endif
@@ -96,11 +99,16 @@ static void init(void)
 #else
     uniform = &dsp_kern_scalar;
 #endif
+    int f = atomic_load(&forced);
+    atomic_store(&fixed, f ? by_variant(f) : uniform);
     atomic_store_explicit(&state, 2, memory_order_release);
 }
 
 const struct dsp_kern *dsp_kern_get(void)
 {
+    const struct dsp_kern *k = atomic_load_explicit(&fixed, memory_order_relaxed);
+    if (DSP_LIKELY(k != NULL))
+        return k;
     if (DSP_UNLIKELY(atomic_load_explicit(&state, memory_order_acquire) != 2))
         init();
     int f = atomic_load_explicit(&forced, memory_order_relaxed);
@@ -122,7 +130,9 @@ void dsp_sort_set_variant(int variant)
 {
     if (atomic_load_explicit(&state, memory_order_acquire) != 2)
         init();
-    atomic_store(&forced, variant >= 0 && variant <= 3 ? variant : 0);
+    int v = variant >= 0 && variant <= 3 ? variant : 0;
+    atomic_store(&forced, v);
+    atomic_store(&fixed, v ? by_variant(v) : uniform);
 }
 
 const char *dsp_sort_variant(void)

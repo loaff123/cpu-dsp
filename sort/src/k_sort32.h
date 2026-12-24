@@ -178,59 +178,64 @@ DSP_INLINE void rowmerge(const V4 *P, const V4 *Q, int K, V4 *x)
         inreg2(&x[2 * i], &x[2 * i + 1]);
 }
 
-/* Sort the N = 4R keys in v[] (padding with INT32_MAX); the first n
- * results go to out (5 <= n <= N). */
-DSP_INLINE void net_body(V4 *v, int R, int32_t *out, size_t n)
+/* Sorts the 4R keys in v[] into x[] (register pairs de-interleaved). */
+DSP_INLINE void net_core(V4 *v, int R, V4 *x)
 {
-    V4 P[8], Q[8], x[16];
+    V4 P[8], Q[8];
     colsort(v, R);
     colmerge(v, R);
     torows(v, R, P, Q);
     rowmerge(P, Q, R / 2, x);
+}
+
+/* n == 4R: direct loads and st2 stores. Otherwise the keys go through an
+ * aligned stack buffer padded with INT32_MAX (vector copies with one
+ * overlapping tail; n >= 5): no per-register branches, and the extra
+ * loads and stores use the memory pipes, which the network leaves idle. */
+DSP_INLINE void net_run(int32_t *a, size_t n, int R)
+{
+    V4 v[16], x[16];
     if (n == (size_t)(4 * R)) {
+#pragma GCC unroll 16
+        for (int i = 0; i < R; i++)
+            v[i] = vld1q_s32(a + 4 * i);
+        net_core(v, R, x);
 #pragma GCC unroll 8
         for (int i = 0; i < R / 2; i++) {
             int32x4x2_t w = {{x[2 * i], x[2 * i + 1]}};
-            vst2q_s32(out + 8 * i, w);
+            vst2q_s32(a + 8 * i, w);
         }
         return;
     }
-    /* partial: through a stack buffer, copied with vectors and one
-     * overlapping tail store */
     int32_t buf[64] __attribute__((aligned(16)));
+    V4 pad = vdupq_n_s32(INT32_MAX);
+#pragma GCC unroll 16
+    for (int i = 0; i < R; i++)
+        vst1q_s32(buf + 4 * i, pad);
+    size_t j = 0;
+    for (; j + 4 <= n; j += 4)
+        vst1q_s32(buf + j, vld1q_s32(a + j));
+    if (j < n)
+        vst1q_s32(buf + n - 4, vld1q_s32(a + n - 4));
+#pragma GCC unroll 16
+    for (int i = 0; i < R; i++)
+        v[i] = vld1q_s32(buf + 4 * i);
+    net_core(v, R, x);
 #pragma GCC unroll 8
     for (int i = 0; i < R / 2; i++) {
         int32x4x2_t w = {{x[2 * i], x[2 * i + 1]}};
         vst2q_s32(buf + 8 * i, w);
     }
-    size_t j = 0;
-    for (; j + 4 <= n; j += 4)
-        vst1q_s32(out + j, vld1q_s32(buf + j));
+    for (j = 0; j + 4 <= n; j += 4)
+        vst1q_s32(a + j, vld1q_s32(buf + j));
     if (j < n)
-        vst1q_s32(out + n - 4, vld1q_s32(buf + n - 4));
+        vst1q_s32(a + n - 4, vld1q_s32(buf + n - 4));
 }
 
-/* Loads n (5 <= n <= 4R) keys; the partial last register comes from an
- * overlapping load shifted down with EXT, padded with INT32_MAX. */
-DSP_INLINE void net_load(V4 *v, int R, const int32_t *a, size_t n)
-{
-    V4 pad = vdupq_n_s32(INT32_MAX);
-    V4 last = vld1q_s32(a + n - 4);
-    switch (n & 3) {
-    case 1: last = vextq_s32(last, pad, 3); break;
-    case 2: last = vextq_s32(last, pad, 2); break;
-    case 3: last = vextq_s32(last, pad, 1); break;
-    default: break;
-    }
-#pragma GCC unroll 16
-    for (int i = 0; i < R; i++)
-        v[i] = (size_t)(4 * i + 4) <= n ? vld1q_s32(a + 4 * i) : (size_t)(4 * i) < n ? last : pad;
-}
-
-static DSP_NOINLINE void net8(int32_t *a, size_t n)  { V4 v[2];  net_load(v, 2, a, n);  net_body(v, 2, a, n); }
-static DSP_NOINLINE void net16(int32_t *a, size_t n) { V4 v[4];  net_load(v, 4, a, n);  net_body(v, 4, a, n); }
-static DSP_NOINLINE void net32(int32_t *a, size_t n) { V4 v[8];  net_load(v, 8, a, n);  net_body(v, 8, a, n); }
-static DSP_NOINLINE void net64(int32_t *a, size_t n) { V4 v[16]; net_load(v, 16, a, n); net_body(v, 16, a, n); }
+static DSP_NOINLINE void net8(int32_t *a, size_t n)  { net_run(a, n, 2); }
+static DSP_NOINLINE void net16(int32_t *a, size_t n) { net_run(a, n, 4); }
+static DSP_NOINLINE void net32(int32_t *a, size_t n) { net_run(a, n, 8); }
+static DSP_NOINLINE void net64(int32_t *a, size_t n) { net_run(a, n, 16); }
 
 #define S_CE(x, y) do { int32_t lo_ = (x) < (y) ? (x) : (y); (y) = (x) < (y) ? (y) : (x); (x) = lo_; } while (0)
 
