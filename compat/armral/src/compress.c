@@ -115,3 +115,122 @@ BFP(8)
 BFP(9)
 BFP(12)
 BFP(14)
+
+/* ---- block scaling (ArmRAL's formulation):
+ * 8 bit: s = sat_s8((255 + max|x|) >> 8), inv = 128 / s, m = sat8((x inv + r) >> 8);
+ * 9 bit: s = min(ceil(max / 2^9), 127), inv = 64 / s, m = (x inv + r) >> 7;
+ * 14 bit: s = min(ceil(max / 2^14), 127), inv = 2 / s, m = (x inv + r) >> 2;
+ * r rounds negative values toward zero (2^k - 1 added); s = 0 is stored as
+ * 1. Products wrap in 16 bits. Decompression: 8 bit m * 2s, 9 bit m * s,
+ * 14 bit (m s + r) >> 5. ---- */
+static inline int16_t qabs16(int16_t v) { return v == -32768 ? 32767 : (int16_t)(v < 0 ? -v : v); }
+
+static void bs_compress(uint32_t n_prb, const armral_cmplx_int16_t *src, int8_t *dst, uint32_t stride,
+                        int w, const armral_cmplx_int16_t *scale)
+{
+    for (uint32_t p = 0; p < n_prb; p++, dst += stride) {
+        int16_t v[24], mx = 0;
+        memcpy(v, src + 12 * p, sizeof v);
+        if (scale)
+            for (int k = 0; k < 12; k++)
+                scale_comb(&v[2 * k], &v[2 * k + 1], scale);
+        for (int k = 0; k < 24; k++) {
+            int16_t a = qabs16(v[k]);
+            mx = a > mx ? a : mx;
+        }
+        int sf;
+        if (w == 8) {
+            sf = (255 + mx) >> 8;
+            sf = sf > 127 ? 127 : sf;
+        } else {
+            int bound = 1 << (w == 9 ? 9 : 14);
+            sf = (mx + bound - 1) / bound;
+            sf = sf < 127 ? sf : 127;
+        }
+        int e = sf ? sf : 1;
+        dst[0] = (int8_t)e;
+        const int num = w == 8 ? 128 : w == 9 ? 64 : 2, sh = w == 8 ? 8 : w == 9 ? 7 : 2;
+        const int inv = num / e;
+        int16_t m[24];
+        for (int k = 0; k < 24; k++) {
+            uint16_t prod = (uint16_t)((int32_t)v[k] * inv);
+            uint16_t r = v[k] < 0 ? (uint16_t)(0xffffu >> (16 - sh)) : 0;
+            int16_t t = (int16_t)(uint16_t)(prod + r);
+            int x = t >> sh;
+            if (w == 8)
+                x = x > 127 ? 127 : x < -128 ? -128 : x;
+            m[k] = (int16_t)x;
+        }
+        uint8_t *o = (uint8_t *)dst + 1;
+        if (w == 8) {
+            for (int k = 0; k < 24; k++)
+                o[k] = (uint8_t)m[k];
+            continue;
+        }
+        memset(o, 0, (size_t)(24 * w / 8));
+        uint32_t bit = 0;
+        for (int k = 0; k < 24; k++) {
+            uint32_t x = (uint16_t)m[k];
+            for (int j = w - 1; j >= 0; j--, bit++)
+                if (x >> j & 1)
+                    o[bit >> 3] |= (uint8_t)(0x80u >> (bit & 7));
+        }
+    }
+}
+
+static void bs_decompress(uint32_t n_prb, const int8_t *src, uint32_t stride, int w,
+                          armral_cmplx_int16_t *dst, const armral_cmplx_int16_t *scale)
+{
+    for (uint32_t p = 0; p < n_prb; p++, src += stride) {
+        const int e = src[0];
+        const uint8_t *m = (const uint8_t *)src + 1;
+        int16_t v[24];
+        uint32_t bit = 0;
+        for (int k = 0; k < 24; k++) {
+            int32_t x;
+            if (w == 8) {
+                x = (int8_t)m[k];
+            } else {
+                uint32_t u = 0;
+                for (int j = 0; j < w; j++, bit++)
+                    u = u << 1 | (uint32_t)((m[bit >> 3] >> (7 - (bit & 7))) & 1);
+                x = (int32_t)(u << (32 - w)) >> (32 - w);
+            }
+            if (w == 8) {
+                v[k] = (int16_t)(uint16_t)(x * (int16_t)(e * 2));
+            } else if (w == 9) {
+                v[k] = (int16_t)(uint16_t)(x * e);
+            } else {
+                uint16_t t = (uint16_t)(x * e) + (x < 0 ? 31 : 0);
+                v[k] = (int16_t)((int16_t)t >> 5);
+            }
+        }
+        if (scale)
+            for (int k = 0; k < 12; k++)
+                scale_comb(&v[2 * k], &v[2 * k + 1], scale);
+        memcpy(dst + 12 * p, v, sizeof v);
+    }
+}
+
+#define BSC(W)                                                                                  \
+    armral_status armral_block_scaling_compr_##W##bit(uint32_t n_prb, const armral_cmplx_int16_t *src, \
+                                                     armral_compressed_data_##W##bit *dst,       \
+                                                     const armral_cmplx_int16_t *scale)         \
+    {                                                                                           \
+        bs_compress(n_prb, src, &dst->exp, sizeof *dst, W, scale);                              \
+        return ARMRAL_SUCCESS;                                                                  \
+    }                                                                                           \
+    armral_status armral_block_scaling_decompr_##W##bit(uint32_t n_prb,                         \
+                                                       const armral_compressed_data_##W##bit *src, \
+                                                       armral_cmplx_int16_t *dst,                \
+                                                       const armral_cmplx_int16_t *scale)       \
+    {                                                                                           \
+        bs_decompress(n_prb, &src->exp, sizeof *src, W, dst, scale);                            \
+        return ARMRAL_SUCCESS;                                                                  \
+    }
+/* ARMRAL_DEFINES: armral_block_scaling_compr_8bit armral_block_scaling_decompr_8bit */
+/* ARMRAL_DEFINES: armral_block_scaling_compr_9bit armral_block_scaling_decompr_9bit */
+/* ARMRAL_DEFINES: armral_block_scaling_compr_14bit armral_block_scaling_decompr_14bit */
+BSC(8)
+BSC(9)
+BSC(14)

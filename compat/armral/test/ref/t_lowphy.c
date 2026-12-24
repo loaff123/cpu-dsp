@@ -203,4 +203,7 @@ void t_compress(void)
     CMP_TEST(block_float, 9);
     CMP_TEST(block_float, 12);
     CMP_TEST(block_float, 14);
+    CMP_TEST(block_scaling, 8);
+    CMP_TEST(block_scaling, 9);
+    CMP_TEST(block_scaling, 14);
 }

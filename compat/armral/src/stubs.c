@@ -37,42 +37,6 @@ armral_status armral_mu_law_decompr_14bit( uint32_t n_prb, const armral_compress
     return ARMRAL_UNSUPPORTED;
 }
 
-armral_status armral_block_scaling_compr_8bit(uint32_t n_prb, const armral_cmplx_int16_t *src, armral_compressed_data_8bit *dst, const armral_cmplx_int16_t *scale)
-{
-    (void)n_prb; (void)src; (void)dst; (void)scale;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_block_scaling_compr_9bit(uint32_t n_prb, const armral_cmplx_int16_t *src, armral_compressed_data_9bit *dst, const armral_cmplx_int16_t *scale)
-{
-    (void)n_prb; (void)src; (void)dst; (void)scale;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_block_scaling_compr_14bit( uint32_t n_prb, const armral_cmplx_int16_t *src, armral_compressed_data_14bit *dst, const armral_cmplx_int16_t *scale)
-{
-    (void)n_prb; (void)src; (void)dst; (void)scale;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_block_scaling_decompr_8bit( uint32_t n_prb, const armral_compressed_data_8bit *src, armral_cmplx_int16_t *dst, const armral_cmplx_int16_t *scale)
-{
-    (void)n_prb; (void)src; (void)dst; (void)scale;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_block_scaling_decompr_9bit( uint32_t n_prb, const armral_compressed_data_9bit *src, armral_cmplx_int16_t *dst, const armral_cmplx_int16_t *scale)
-{
-    (void)n_prb; (void)src; (void)dst; (void)scale;
-    return ARMRAL_UNSUPPORTED;
-}
-
-armral_status armral_block_scaling_decompr_14bit( uint32_t n_prb, const armral_compressed_data_14bit *src, armral_cmplx_int16_t *dst, const armral_cmplx_int16_t *scale)
-{
-    (void)n_prb; (void)src; (void)dst; (void)scale;
-    return ARMRAL_UNSUPPORTED;
-}
-
 armral_status armral_fft_create_plan(armral_fft_plan_t **p, int n0, armral_fft_direction_t dir, armral_fft_io_type in_type, armral_fft_compute_type compute_type, armral_fft_io_type out_type)
 {
     (void)p; (void)n0; (void)dir; (void)in_type; (void)compute_type; (void)out_type;
