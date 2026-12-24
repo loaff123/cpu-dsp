@@ -660,7 +660,14 @@ static void run_all(void)
 
 int main(int argc, char **argv)
 {
-    quick = argc > 1 && !strcmp(argv[1], "quick");
+    setvbuf(stdout, NULL, _IONBF, 0);
+    const char *only = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "quick"))
+            quick = 1;
+        else
+            only = argv[i];          /* a55, a78 or scalar: test one variant */
+    }
 #ifdef PUBLIC_ONLY
     printf("variant %s\n", dsp_sort_variant());
     run_all();
@@ -671,6 +678,8 @@ int main(int argc, char **argv)
         const char *name = dsp_sort_variant();
         if (i > 0 && !strcmp(name, "scalar"))
             break;                       /* no NEON variants on this target */
+        if (only && strcmp(only, name))
+            continue;
         printf("variant %s\n", name);
         int f0 = fails;
         run_all();

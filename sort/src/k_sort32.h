@@ -31,13 +31,28 @@ static const uint8_t rev4_idx[16] = {12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0
 #define REV4_DECL const uint8x16_t ridx_ = vld1q_u8(rev4_idx)
 #define REV4(v) vreinterpretq_s32_u8(vqtbl1q_u8(vreinterpretq_u8_s32(v), ridx_))
 #else
+/* inline asm: GCC would turn rev64 + ext into a TBL, and vtrn1q_s64 into
+ * ZIP1 (same result; llvm-mca's A78 model charges ZIP and TBL 1.5 cycles of
+ * a pipe against 0.5 for REV64, EXT and TRN) */
 #define REV4_DECL do { } while (0)
-DSP_INLINE V4 rev4_(V4 v) { v = vrev64q_s32(v); return vextq_s32(v, v, 2); }
+DSP_INLINE V4 rev4_(V4 v)
+{
+    V4 r;
+    __asm__("rev64 %0.4s, %1.4s\n\text %0.16b, %0.16b, %0.16b, #8" : "=&w"(r) : "w"(v));
+    return r;
+}
 #define REV4(v) rev4_(v)
 #endif
 
+#if KA55
 #define TRN64A(a, b) vreinterpretq_s32_s64(vtrn1q_s64(vreinterpretq_s64_s32(a), vreinterpretq_s64_s32(b)))
 #define TRN64B(a, b) vreinterpretq_s32_s64(vtrn2q_s64(vreinterpretq_s64_s32(a), vreinterpretq_s64_s32(b)))
+#else
+DSP_INLINE V4 trn64a_(V4 a, V4 b) { V4 r; __asm__("trn1 %0.2d, %1.2d, %2.2d" : "=w"(r) : "w"(a), "w"(b)); return r; }
+DSP_INLINE V4 trn64b_(V4 a, V4 b) { V4 r; __asm__("trn2 %0.2d, %1.2d, %2.2d" : "=w"(r) : "w"(a), "w"(b)); return r; }
+#define TRN64A(a, b) trn64a_(a, b)
+#define TRN64B(a, b) trn64b_(a, b)
+#endif
 
 /* 1. optimal column networks */
 DSP_INLINE void colsort(V4 *v, int R)
@@ -164,7 +179,7 @@ DSP_INLINE void rowmerge(const V4 *P, const V4 *Q, int K, V4 *x)
 }
 
 /* Sort the N = 4R keys in v[] (padding with INT32_MAX); the first n
- * results go to out. */
+ * results go to out (5 <= n <= N). */
 DSP_INLINE void net_body(V4 *v, int R, int32_t *out, size_t n)
 {
     V4 P[8], Q[8], x[16];
@@ -172,37 +187,44 @@ DSP_INLINE void net_body(V4 *v, int R, int32_t *out, size_t n)
     colmerge(v, R);
     torows(v, R, P, Q);
     rowmerge(P, Q, R / 2, x);
-    size_t full = n / 8;
+    if (n == (size_t)(4 * R)) {
 #pragma GCC unroll 8
-    for (int i = 0; i < R / 2; i++) {
-        if ((size_t)i < full) {
+        for (int i = 0; i < R / 2; i++) {
             int32x4x2_t w = {{x[2 * i], x[2 * i + 1]}};
             vst2q_s32(out + 8 * i, w);
         }
+        return;
     }
-    if (n & 7) {
-        int32_t buf[8];
-        int i = (int)full;
+    /* partial: through a stack buffer, copied with vectors and one
+     * overlapping tail store */
+    int32_t buf[64] __attribute__((aligned(16)));
+#pragma GCC unroll 8
+    for (int i = 0; i < R / 2; i++) {
         int32x4x2_t w = {{x[2 * i], x[2 * i + 1]}};
-        vst2q_s32(buf, w);
-        for (size_t j = 0; j < (n & 7); j++)
-            out[8 * full + j] = buf[j];
+        vst2q_s32(buf + 8 * i, w);
     }
+    size_t j = 0;
+    for (; j + 4 <= n; j += 4)
+        vst1q_s32(out + j, vld1q_s32(buf + j));
+    if (j < n)
+        vst1q_s32(out + n - 4, vld1q_s32(buf + n - 4));
 }
 
+/* Loads n (5 <= n <= 4R) keys; the partial last register comes from an
+ * overlapping load shifted down with EXT, padded with INT32_MAX. */
 DSP_INLINE void net_load(V4 *v, int R, const int32_t *a, size_t n)
 {
-    size_t full = n / 4;
     V4 pad = vdupq_n_s32(INT32_MAX);
+    V4 last = vld1q_s32(a + n - 4);
+    switch (n & 3) {
+    case 1: last = vextq_s32(last, pad, 3); break;
+    case 2: last = vextq_s32(last, pad, 2); break;
+    case 3: last = vextq_s32(last, pad, 1); break;
+    default: break;
+    }
 #pragma GCC unroll 16
     for (int i = 0; i < R; i++)
-        v[i] = (size_t)i < full ? vld1q_s32(a + 4 * i) : pad;
-    if (n & 3) {
-        int32_t buf[4] = {INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX};
-        for (size_t j = 0; j < (n & 3); j++)
-            buf[j] = a[4 * full + j];
-        v[full] = vld1q_s32(buf);
-    }
+        v[i] = (size_t)(4 * i + 4) <= n ? vld1q_s32(a + 4 * i) : (size_t)(4 * i) < n ? last : pad;
 }
 
 static DSP_NOINLINE void net8(int32_t *a, size_t n)  { V4 v[2];  net_load(v, 2, a, n);  net_body(v, 2, a, n); }
