@@ -23,9 +23,27 @@ set(ARMRAL_COMPAT_REF_CXX_LINK "" CACHE STRING
 
 set(_ac ${CMAKE_CURRENT_SOURCE_DIR})
 set(ARMRAL_COMPAT_SOURCES
-  src/common.c src/crc.c src/ldpc.c src/polar.c src/turbo.c src/tbcc.c src/vec.c src/matmul.c src/matinv.c src/solve.c src/svd.c src/lowphy.c src/fir.c src/compress.c src/fft.c src/stubs.c)
+  src/common.c src/crc.c src/ldpc.c src/polar.c src/turbo.c src/tbcc.c src/vec.c src/matmul.c src/matinv.c src/solve.c src/svd.c src/lowphy.c src/fir.c src/compress.c src/fft.c)
+
+# Sibling cpu-dsp libraries back the FFT, FIR and fronthaul wrappers when
+# present (fft/, filter/); otherwise the compat layer's own code is used.
+set(_ac_objs $<TARGET_OBJECTS:nr5g_core>)
+set(_ac_defs "")
+set(_ac_incs "")
+if(TARGET dsp_fft_core)
+  list(APPEND _ac_objs $<TARGET_OBJECTS:dsp_fft_core>)
+  list(APPEND _ac_defs ARMRAL_COMPAT_HAVE_DSP_FFT)
+  list(APPEND _ac_incs ${_ac}/../../fft/include)
+endif()
+if(TARGET dsp_filter_core)
+  list(APPEND _ac_objs $<TARGET_OBJECTS:dsp_filter_core>)
+  list(APPEND _ac_defs ARMRAL_COMPAT_HAVE_DSP_FILTER)
+  list(APPEND _ac_incs ${_ac}/../../filter/include)
+endif()
 
 add_library(armral_compat_obj OBJECT ${ARMRAL_COMPAT_SOURCES})
+target_compile_definitions(armral_compat_obj PRIVATE ${_ac_defs})
+target_include_directories(armral_compat_obj PRIVATE ${_ac_incs})
 target_include_directories(armral_compat_obj
   PUBLIC $<BUILD_INTERFACE:${_ac}/include>
   PRIVATE ${_ac}/src ${_ac}/../../include ${_ac}/../../src)
@@ -36,14 +54,13 @@ if(BUILD_SHARED_LIBS)
 endif()
 
 # Internal static library for this directory's tests (all symbols visible).
-add_library(armral_compat_internal STATIC
-  $<TARGET_OBJECTS:armral_compat_obj> $<TARGET_OBJECTS:nr5g_core>)
+add_library(armral_compat_internal STATIC $<TARGET_OBJECTS:armral_compat_obj> ${_ac_objs})
 target_include_directories(armral_compat_internal PUBLIC ${_ac}/include PRIVATE ${_ac}/src)
 find_package(Threads REQUIRED)
 target_link_libraries(armral_compat_internal PUBLIC m Threads::Threads)
 
 # The library: cpu-fec objects included, only armral_* exported.
-add_library(armral_compat $<TARGET_OBJECTS:armral_compat_obj> $<TARGET_OBJECTS:nr5g_core>)
+add_library(armral_compat $<TARGET_OBJECTS:armral_compat_obj> ${_ac_objs})
 add_library(cpudsp::armral_compat ALIAS armral_compat)
 target_link_libraries(armral_compat PRIVATE m Threads::Threads)
 if(ARMRAL_COMPAT_INSTALL_AS_LIBARMRAL)

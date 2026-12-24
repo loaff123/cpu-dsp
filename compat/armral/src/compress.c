@@ -7,6 +7,9 @@
  * (saturating doubled products, truncated to the high half) when
  * compressing and decompressing. */
 #include "compat_int.h"
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FILTER
+#include "dsp/filter.h"
+#endif
 
 static inline int cls16(int16_t v)
 {
@@ -25,9 +28,66 @@ static inline void scale_comb(int16_t *re, int16_t *im, const armral_cmplx_int16
     *im = (int16_t)(b >> 16);
 }
 
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FILTER
+/* cpu-dsp filter/ library (byte-identical to ArmRAL): optional scale first */
+static void fh_compress(int mulaw, uint32_t n_prb, const armral_cmplx_int16_t *src, int8_t *dst, int w,
+                        const armral_cmplx_int16_t *scale)
+{
+    const int16_t *in = (const int16_t *)src;
+    int16_t buf[24 * 64];
+    for (uint32_t p = 0; p < n_prb;) {
+        uint32_t np = n_prb - p < 64 ? n_prb - p : 64;
+        if (scale) {
+            memcpy(buf, src + 12 * p, sizeof(int16_t) * 24 * np);
+            for (uint32_t k = 0; k < 12 * np; k++)
+                scale_comb(&buf[2 * k], &buf[2 * k + 1], scale);
+            in = buf;
+        } else {
+            in = (const int16_t *)(src + 12 * p);
+        }
+        uint8_t *o = (uint8_t *)dst + (size_t)p * dsp_fh_prb_bytes(w);
+        if (mulaw)
+            dsp_fh_mulaw_compress(in, o, np, w);
+        else
+            dsp_fh_bfp_compress(in, o, np, w);
+        p += np;
+    }
+}
+
+static void fh_decompress(int mulaw, uint32_t n_prb, const int8_t *src, int w, armral_cmplx_int16_t *dst,
+                          const armral_cmplx_int16_t *scale)
+{
+    if (mulaw)
+        dsp_fh_mulaw_decompress((const uint8_t *)src, (int16_t *)dst, n_prb, w);
+    else
+        dsp_fh_bfp_decompress((const uint8_t *)src, (int16_t *)dst, n_prb, w);
+    if (!scale)
+        return;
+    if (!mulaw) {
+        for (uint32_t k = 0; k < 12 * n_prb; k++)
+            scale_comb(&dst[k].re, &dst[k].im, scale);
+        return;
+    }
+    /* ArmRAL's mu-law decompression scales with rounding (vecmul arithmetic) */
+    for (uint32_t k = 0; k < 12 * n_prb; k++) {
+        int32_t ar = dst[k].re, ai = dst[k].im, br = scale->re, bi = scale->im;
+        int32_t re = ar * br - ai * bi;
+        int32_t im = ac_sat32((int64_t)ac_sat32(2 * (int64_t)ar * bi) + ac_sat32(2 * (int64_t)ai * br));
+        dst[k].re = ac_sat16(((int64_t)re + (1 << 14)) >> 15);
+        dst[k].im = ac_sat16(((int64_t)im + (1 << 15)) >> 16);
+    }
+}
+#endif
+
 static void bf_compress(uint32_t n_prb, const armral_cmplx_int16_t *src, int8_t *dst, uint32_t stride,
                         int w, const armral_cmplx_int16_t *scale)
 {
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FILTER
+    {
+        fh_compress(0, n_prb, src, dst, w, scale);
+        return;
+    }
+#endif
     for (uint32_t p = 0; p < n_prb; p++, dst += stride) {
         int16_t v[24];
         memcpy(v, src + 12 * p, sizeof v);
@@ -67,6 +127,12 @@ static void bf_compress(uint32_t n_prb, const armral_cmplx_int16_t *src, int8_t 
 static void bf_decompress(uint32_t n_prb, const int8_t *src, uint32_t stride, int w,
                           armral_cmplx_int16_t *dst, const armral_cmplx_int16_t *scale)
 {
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FILTER
+    {
+        fh_decompress(0, n_prb, src, w, dst, scale);
+        return;
+    }
+#endif
     for (uint32_t p = 0; p < n_prb; p++, src += stride) {
         uint16_t e = (uint16_t)(int16_t)src[0];
         const uint8_t *m = (const uint8_t *)src + 1;
@@ -234,3 +300,46 @@ static void bs_decompress(uint32_t n_prb, const int8_t *src, uint32_t stride, in
 BSC(8)
 BSC(9)
 BSC(14)
+
+/* ---- mu-law (O-RAN WG4 Annex A.2) ---- */
+#ifdef ARMRAL_COMPAT_HAVE_DSP_FILTER
+#define MULAW(W)                                                                                \
+    armral_status armral_mu_law_compr_##W##bit(uint32_t n_prb, const armral_cmplx_int16_t *src,  \
+                                              armral_compressed_data_##W##bit *dst,             \
+                                              const armral_cmplx_int16_t *scale)                \
+    {                                                                                           \
+        fh_compress(1, n_prb, src, &dst->exp, W, scale);                                        \
+        return ARMRAL_SUCCESS;                                                                  \
+    }                                                                                           \
+    armral_status armral_mu_law_decompr_##W##bit(uint32_t n_prb,                                \
+                                                const armral_compressed_data_##W##bit *src,     \
+                                                armral_cmplx_int16_t *dst,                      \
+                                                const armral_cmplx_int16_t *scale)              \
+    {                                                                                           \
+        fh_decompress(1, n_prb, &src->exp, W, dst, scale);                                      \
+        return ARMRAL_SUCCESS;                                                                  \
+    }
+#else
+#define MULAW(W)                                                                                \
+    armral_status armral_mu_law_compr_##W##bit(uint32_t n_prb, const armral_cmplx_int16_t *src,  \
+                                              armral_compressed_data_##W##bit *dst,             \
+                                              const armral_cmplx_int16_t *scale)                \
+    {                                                                                           \
+        (void)n_prb; (void)src; (void)dst; (void)scale;                                         \
+        return ARMRAL_UNSUPPORTED;                                                              \
+    }                                                                                           \
+    armral_status armral_mu_law_decompr_##W##bit(uint32_t n_prb,                                \
+                                                const armral_compressed_data_##W##bit *src,     \
+                                                armral_cmplx_int16_t *dst,                      \
+                                                const armral_cmplx_int16_t *scale)              \
+    {                                                                                           \
+        (void)n_prb; (void)src; (void)dst; (void)scale;                                         \
+        return ARMRAL_UNSUPPORTED;                                                              \
+    }
+#endif
+/* ARMRAL_DEFINES: armral_mu_law_compr_8bit armral_mu_law_decompr_8bit */
+/* ARMRAL_DEFINES: armral_mu_law_compr_9bit armral_mu_law_decompr_9bit */
+/* ARMRAL_DEFINES: armral_mu_law_compr_14bit armral_mu_law_decompr_14bit */
+MULAW(8)
+MULAW(9)
+MULAW(14)
