@@ -30,6 +30,31 @@ int h_status(struct h_res *r, armral_status a, armral_status b)
     return 1;
 }
 
+void h_numeric(struct h_res *r, const double *ours, const double *ref, const double *exact, size_t n,
+               double floor)
+{
+    double eo = 0, er = 0, nx = 0;
+    for (size_t i = 0; i < 2 * n; i++) {
+        eo += (ours[i] - exact[i]) * (ours[i] - exact[i]);
+        er += (ref[i] - exact[i]) * (ref[i] - exact[i]);
+        nx += exact[i] * exact[i];
+    }
+    if (nx == 0)
+        nx = 1;
+    eo = sqrt(eo / nx);
+    er = sqrt(er / nx);
+    r->cases++;
+    int ok = !(eo != eo) && eo <= (1.25 * er > floor ? 1.25 * er : floor);
+    r->ok += ok;
+    if (eo > r->worst)
+        r->worst = eo;
+    double prev = 0;
+    if (r->note[0])
+        sscanf(r->note, "ref worst %lf", &prev);
+    if (er > prev || !r->note[0])
+        snprintf(r->note, sizeof r->note, "ref worst %.3g", er > prev ? er : prev);
+}
+
 void h_report(struct h_res *r)
 {
     int pass = r->ok == r->cases;

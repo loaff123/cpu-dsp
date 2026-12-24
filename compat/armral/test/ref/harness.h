@@ -51,6 +51,11 @@ int h_same(struct h_res *r, const void *a, const void *b, size_t n);
 /* status of both libraries must match */
 int h_status(struct h_res *r, armral_status a, armral_status b);
 
+/* Numeric comparison: ours and ref against an exact (double) result over
+ * n complex values (interleaved re/im doubles); passes when our relative
+ * L2 error is at most max(1.25 * ref error, floor). */
+void h_numeric(struct h_res *r, const double *ours, const double *ref, const double *exact,
+               size_t n, double floor);
 /* test families */
 void t_crc(void);
 void t_ldpc(void);
