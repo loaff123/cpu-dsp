@@ -339,8 +339,13 @@ static size_t part32(int32_t *a, size_t n, int32_t pv, int le)
         V4 x0 = vld1q_s32(src);
         PSTORE(x0);
     }
-    while (rl < rr) {
-        int32_t x = *rl++;
+    /* tail: read it all first; once nothing is unread, [wl, wr) is free */
+    int32_t tl[8];
+    size_t nt = (size_t)(rr - rl);
+    for (size_t i = 0; i < nt; i++)
+        tl[i] = rl[i];
+    for (size_t i = 0; i < nt; i++) {
+        int32_t x = tl[i];
         int go = le ? x <= pv : x < pv;
         if (go)
             *wl++ = x;

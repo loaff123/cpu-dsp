@@ -135,8 +135,13 @@ static size_t part64(int64_t *a, size_t n, int64_t pv, int le)
         PSTORE2(x2);
         PSTORE2(x3);
     }
-    while (rl < rr) {
-        int64_t x = *rl++;
+    /* tail: read it all first; once nothing is unread, [wl, wr) is free */
+    int64_t tl[8];
+    size_t nt = (size_t)(rr - rl);
+    for (size_t i = 0; i < nt; i++)
+        tl[i] = rl[i];
+    for (size_t i = 0; i < nt; i++) {
+        int64_t x = tl[i];
         int go = le ? x <= pv : x < pv;
         if (go)
             *wl++ = x;

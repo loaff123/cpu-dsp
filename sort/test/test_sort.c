@@ -129,9 +129,10 @@ static void perms(int n)
 static void zero_one(int n)
 {
     int32_t a[64];
-    unsigned long lim = n <= 20 ? 1ul << n : 100000;
+    int ex = quick ? 14 : 20;
+    unsigned long lim = n <= ex ? 1ul << n : (quick ? 3000 : 100000);
     for (unsigned long m = 0; m < lim; m++) {
-        uint64_t bits = n <= 20 ? m : rnd();
+        uint64_t bits = n <= ex ? m : rnd();
         int ones = 0;
         for (int i = 0; i < n; i++) {
             a[i] = (int32_t)((bits >> i) & 1);
