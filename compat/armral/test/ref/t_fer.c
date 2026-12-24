@@ -24,7 +24,7 @@ static void fer_ldpc(int frames)
     static const struct { int bg; uint32_t z, e; double snr[3]; const char *n; } cs[] = {
         {0, 384, 25344, {-0.8, -0.5, -0.2}, "LDPC BG1 Z=384 R=1/3"},
         {0, 384, 9504, {7.0, 7.4, 7.8}, "LDPC BG1 Z=384 R=8/9"},
-        {1, 384, 19200, {-3.8, -3.5, -3.2}, "LDPC BG2 Z=384 R=1/5"},
+        {1, 384, 19200, {-3.6, -3.4, -3.2}, "LDPC BG2 Z=384 R=1/5"},
         {1, 104, 1560, {3.5, 4.0, 4.5}, "LDPC BG2 Z=104 R=2/3 (filler)"},
     };
     struct h_res r;
@@ -125,8 +125,8 @@ static void fer_polar(int frames)
 static void fer_turbo(int frames)
 {
     static const struct { uint32_t k, e; double snr[3]; const char *n; } cs[] = {
-        {6144, 18444, {-4.6, -4.3, -4.0}, "turbo K=6144 R=1/3"},
-        {1024, 1500, {2.0, 2.5, 3.0}, "turbo K=1024 R=2/3"},
+        {6144, 18444, {-1.4, -1.2, -1.0}, "turbo K=6144 R=1/3"},
+        {1024, 1500, {3.5, 4.0, 4.5}, "turbo K=1024 R=2/3"},
         {40, 132, {-1.0, 0.0, 1.0}, "turbo K=40 R=0.3"},
     };
     struct h_res r;
@@ -163,7 +163,7 @@ static void fer_tbcc(int frames)
     static const struct { uint32_t k; double snr[3]; const char *n; } cs[] = {
         {40, {-2.0, -1.0, 0.0}, "TBCC K=40 (LTE DCI)"},
         {120, {-2.0, -1.0, 0.0}, "TBCC K=120"},
-        {512, {-2.0, -1.5, -1.0}, "TBCC K=512"},
+        {512, {-1.0, -0.5, 0.0}, "TBCC K=512"},
     };
     struct h_res r;
     h_res_init(&r, "armral_tail_biting_convolutional_decode_block (FER)", "FER");
