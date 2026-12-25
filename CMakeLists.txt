@@ -10,8 +10,9 @@ endif()
 set(CMAKE_C_FLAGS_RELEASE "-O3")
 
 option(CPUFEC_NATIVE "x86: tune for the build machine (-march=native); binaries may not run elsewhere" OFF)
+set(CPUFEC_ARM_CPU cortex-a55 CACHE STRING "aarch64: -mcpu for the C code (Armv8.2-A or later)")
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-  add_compile_options(-mcpu=cortex-a55)
+  add_compile_options(-mcpu=${CPUFEC_ARM_CPU})
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   if(CPUFEC_NATIVE)
     add_compile_options(-march=native)
@@ -24,14 +25,14 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 # All library code, compiled once with hidden visibility: only the declarations
 # in include/ (wrapped in visibility push(default)) are exported.
 add_library(nr5g_core OBJECT
-  src/bits.c src/crc.c src/crc_tables.c src/tables.c
+  src/core.c src/bits.c src/crc.c src/crc_tables.c src/tables.c src/harq.c
   src/ldpc_graph.c src/ldpc_rm.c src/ldpc_enc.c src/ldpc_dec.c
   src/polar.c src/polar_dec.c src/polar_ctrl.c src/uci_small.c
   src/lte_tables.c src/lte_turbo.c src/lte_turbo_dec.c
   src/dvb_tables.c src/dvb.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   enable_language(ASM)
-  target_sources(nr5g_core PRIVATE src/ldpc_dec_a55.S src/lte_turbo_a55.S src/enc_a55.S)
+  target_sources(nr5g_core PRIVATE src/ldpc_dec_a55.S src/ldpc_dec_a78.S src/lte_turbo_a55.S src/enc_a55.S)
 endif()
 option(CPUFEC_SVE "aarch64: add SVE kernels (256/512-bit), chosen at run time" ON)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CPUFEC_SVE)
@@ -127,12 +128,22 @@ add_executable(bler_polar test/bler_polar.c)
 target_link_libraries(bler_polar nr5g_internal m)
 
 enable_testing()
-foreach(t test_ldpc test_vectors test_polar test_turbo test_dvb)
+foreach(t test_ldpc test_vectors test_polar test_turbo test_dvb test_harq)
   add_executable(${t} test/${t}.c)
   target_link_libraries(${t} nr5g_internal m)
   target_include_directories(${t} PRIVATE src)
   add_test(NAME ${t} COMMAND ${t} ${CMAKE_SOURCE_DIR}/test/vectors)
 endforeach()
+# AArch64: run the decoders once more with each kernel family forced
+# (CPUFEC_CORE, see src/core.c); results must not change.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  foreach(t test_ldpc test_dvb test_vectors)
+    foreach(c little big)
+      add_test(NAME ${t}_${c} COMMAND ${t} ${CMAKE_SOURCE_DIR}/test/vectors)
+      set_tests_properties(${t}_${c} PROPERTIES ENVIRONMENT CPUFEC_CORE=${c})
+    endforeach()
+  endforeach()
+endif()
 add_executable(test_misc test/test_misc.c)
 target_link_libraries(test_misc nr5g_internal m)
 target_include_directories(test_misc PRIVATE src)
@@ -144,6 +155,27 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CPUFEC_HAVE_LDP_POLICY)
   set_source_files_properties(src/crc.c src/bits.c src/uci_small.c PROPERTIES
                               COMPILE_OPTIONS "--param=aarch64-ldp-policy=never")
 endif()
-if(NOT CPUDSP_NO_SORT)   # sorting/selection/search library
-  add_subdirectory(sort)
+
+# cpu-dsp FFT library (fft/), built with the rest when present
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/fft/CMakeLists.txt)
+  add_subdirectory(fft)
+endif()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/filter/CMakeLists.txt)
+  add_subdirectory(filter)
+endif()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/sync/CMakeLists.txt AND NOT CPUDSP_NO_SYNC)
+  add_subdirectory(sync)   # receiver synchronisation library (sync/README.md)
+endif()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/ofdm/CMakeLists.txt)
+  add_subdirectory(ofdm)
+endif()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/eq/CMakeLists.txt)   # channel estimation and equalization
+  add_subdirectory(eq)
+endif()
+# cpu-dsp modulation library (modem/), built with the rest when present
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/modem/CMakeLists.txt)
+  add_subdirectory(modem)
+endif()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/sort/CMakeLists.txt AND NOT CPUDSP_NO_SORT)
+  add_subdirectory(sort)   # sorting, selection and search library (sort/README.md)
 endif()

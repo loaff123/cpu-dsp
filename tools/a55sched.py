@@ -4,7 +4,8 @@ two instructions per cycle in order; register writes retire in program
 order; one q-form ASIMD op per cycle, holding one FP pipe for two cycles,
 and only in the first issue slot; immediate shifts take one pipe for one
 cycle; one load and one store per cycle. Used by the gen_*_a55.py
-generators.
+generators. With HW set, HwMachine's rules, measured on silicon, are used
+instead (gen_ldpc_a55.py).
 
 A Block is a DAG of Ops over named values; values bound in `fixed` live in
 that register (loop-carried state, pointers); names starting with 't' are
@@ -15,6 +16,7 @@ precede it.
 import sys
 
 DEBUG = False
+HW = False      # True: schedule with HwMachine (rules measured on silicon)
 LOOPPRIO = True
 SLACK = 0
 
@@ -29,8 +31,16 @@ class Op:
         if mn in VEC and lat is None:
             lat, fp = VEC[mn]
         s.lat, s.fp, s.ld, s.st, s.alu, s.mac, s.br, s.ooo = lat, fp, ld, st, alu, mac, br, ooo
+        s.blk = 0                # HwMachine: cycles issue is blocked after this op
         s.after = set()          # extra ordering (anti) dependencies: op indices
         s.prio = 0
+
+    def kind(s):
+        if s.fp:
+            return 'v'
+        if s.ld:
+            return 'L' if 'q{' in s.fmt else 'l'
+        return 'S' if s.st else 'm' if s.mac else 'b' if s.br else 'i' if s.mn == 'ins' else 'a'
 
 
 class Block:
@@ -160,13 +170,149 @@ class Machine:
             s.lastwb = t + o.lat
 
 
+class HwMachine:
+    """Cortex-A55 issue rules as measured on an i.MX 95 (r2p0, 1.8 GHz) with
+    probe loops; see docs/design.md. Two instructions per cycle in order, and:
+      - one q-form ASIMD op per cycle, only in the first issue slot; a 64-bit
+        load, an ALU op or INS from a GPR may follow it in the same cycle,
+        LDR Q and vector stores may not;
+      - LDR Q takes the load pipe for two cycles, during which no ASIMD op
+        issues;
+      - STR Q takes one cycle, paired only with a load or ALU op (LDR Q only
+        in front of it);
+      - an access that is not naturally aligned blocks issue for `blk` more
+        cycles (1 for LDR D/X and STR Q, 2 for LDR Q), and no load or store
+        issues in the cycle after that;
+      - there is no in-order write-back rule: a short-latency op may
+        complete before an older long-latency one.
+    Op kinds (Op.kind()): v q-form ASIMD, i INS from GPR, L LDR Q, l 64-bit
+    or smaller load, S STR Q, a ALU, m multiply-add, b branch."""
+    CONFLICT = {frozenset(p) for p in ('v', 'vL', 'vS', 'Si', 'Sm', 'S', 'Li', 'l', 'lL', 'L', 'm', 'b')}
+
+    GAP = 1     # cycles after that during which no load or store issues
+
+    def __init__(s):
+        s.t = 0
+        s.now = ''           # kinds issued this cycle
+        s.vb = s.lb = s.ab = s.mb = 0   # ASIMD / load / everything / load+store blocked until
+        s.ready = {}
+
+    @property
+    def n(s):
+        return len(s.now)
+
+    def earliest(s, o, srcregs):
+        k = o.kind()
+        t = max([s.t, s.ab] + [s.ready.get(r, 0) for r in srcregs])
+        if k in 'vi':
+            t = max(t, s.vb)
+        if k in 'lL':
+            t = max(t, s.lb)
+        if k in 'lLS':
+            t = max(t, s.mb)
+        if t == s.t and (len(s.now) >= 2 or k == 'v' and s.now
+                         or k == 'L' and 'S' in s.now or any(frozenset(k + x) in s.CONFLICT for x in s.now)):
+            t = max(t + 1, s.vb if k in 'vi' else 0, s.lb if k in 'lL' else 0,
+                    s.mb if k in 'lLS' else 0)
+        return t
+
+    def issue(s, o, t, srcregs, dstregs):
+        k = o.kind()
+        if t > s.t:
+            s.t, s.now = t, ''
+        s.now += k
+        if k == 'L':
+            s.vb = s.lb = t + 2
+        if o.blk:
+            s.ab = t + 1 + o.blk
+            s.mb = s.ab + s.GAP
+        for r in dstregs:
+            s.ready[r] = t + o.lat
+
+
+_HWC = r"""
+#include <string.h>
+/* HwMachine on packed ops: k kind, lat, blk, 4 sources, 2 destinations (-1: none) */
+int hw_cost(const int *op, const int *order, int n, int iters)
+{
+    int ready[80], t = 0, cnt = 0, vb = 0, lb = 0, ab = 0, mb = 0, start = 0;
+    unsigned now = 0;
+    enum { V, I, LQ, L, SQ, A, M, B };
+    static const unsigned conf[8] = {
+        [V] = 255, [I] = 1 << SQ | 1 << LQ, [LQ] = 1 << V | 1 << I | 1 << L | 1 << LQ | 1 << SQ,
+        [L] = 1 << L | 1 << LQ, [SQ] = 1 << V | 1 << I | 1 << SQ | 1 << M, [A] = 0, [M] = 1 << M | 1 << SQ, [B] = 1 << B};
+    memset(ready, 0, sizeof ready);
+    for (int it = 0; it < iters; it++) {
+        if (it == iters - 1)
+            start = t;
+        for (int i = 0; i < n; i++) {
+            const int *o = op + 9 * order[i];
+            int k = o[0], u = t > ab ? t : ab, r = 0;
+            for (int j = 3; j < 7; j++)
+                if (o[j] >= 0 && ready[o[j]] > u)
+                    u = ready[o[j]];
+            if (k <= I) r = vb;
+            if (k == LQ || k == L) r = lb;
+            if ((k == LQ || k == L || k == SQ) && mb > r) r = mb;
+            if (r > u) u = r;
+            if (u == t && (cnt >= 2 || (conf[k] & now))) {
+                u++;
+                if (r > u) u = r;
+            }
+            if (u > t) { t = u; cnt = 0; now = 0; }
+            cnt++;
+            now |= 1u << k;
+            if (k == LQ) vb = lb = t + 2;
+            if (o[2]) { ab = t + 1 + o[2]; mb = ab + 1; }
+            for (int j = 7; j < 9; j++)
+                if (o[j] >= 0) ready[o[j]] = t + o[1];
+        }
+    }
+    return t - start;
+}
+"""
+
+
+def _hw_lib():
+    """hw_cost compiled with the host's cc (the annealer calls it ~1e5 times)."""
+    import ctypes
+    import os
+    import subprocess
+    import tempfile
+    if not hasattr(_hw_lib, 'f'):
+        with tempfile.TemporaryDirectory() as d:
+            c, so = os.path.join(d, 'hw.c'), os.path.join(d, 'hw.so')
+            open(c, 'w').write(_HWC)
+            subprocess.run(['cc', '-O2', '-shared', '-fPIC', '-o', so, c], check=True)
+            _hw_lib.f = ctypes.CDLL(so).hw_cost
+    return _hw_lib.f
+
+
+def hw_coster(ins, iters, regid):
+    """Cost function over permutations (lists of the same ins entries)."""
+    import ctypes
+    flat = []
+    for o, sr, dr, _ in ins:
+        a, b = [regid[r] for r in dict.fromkeys(sr)], [regid[r] for r in dr]
+        flat += ['viLlSamb'.index(o.kind()), o.lat, o.blk] + a + [-1] * (4 - len(a)) + b + [-1] * (2 - len(b))
+    ops = (ctypes.c_int * len(flat))(*flat)
+    idx = {id(x): i for i, x in enumerate(ins)}
+    order = (ctypes.c_int * len(ins))()
+    f = _hw_lib()
+
+    def cost(l):
+        order[:] = [idx[id(x)] for x in l]
+        return f(ops, order, len(l), iters)
+    return cost
+
+
 def schedule(b, fixed, vpool, xpool, rng, mach=None, jitter=0.0, res=3, fpfirst=True, slack=0,
              borrow=False):
     """List-schedule block b. fixed: value -> phys reg. Returns (order of
     (op, regs-map snapshot)) or None if registers ran out. borrow: a fixed
     vector register is lent to temporaries between the last read of its old
     value and its redefinition."""
-    mach = mach or Machine()
+    mach = mach or (HwMachine() if HW else Machine())
     n = len(b.ops)
     npred = [len(o.preds) for o in b.ops]
     cands = {i for i in range(n) if npred[i] == 0}
@@ -212,7 +358,7 @@ def schedule(b, fixed, vpool, xpool, rng, mach=None, jitter=0.0, res=3, fpfirst=
             srcregs = [reg[v] for v in o.src if v in reg]
             t = mach.earliest(o, srcregs)
             # an ASIMD op can only lead a cycle: give it the first slot
-            lead = 0 if (o.fp or not fpfirst or t > mach.t or mach.n) else 1
+            lead = 0 if (o.fp or HW or not fpfirst or t > mach.t or mach.n) else 1
             evals.append((t, lead, -(o.prio + noise[i]), i, srcregs))
         if evals:
             # highest priority among the ops that can issue within `slack`
@@ -290,13 +436,14 @@ def fmt(o, reg):
         r = reg[v]
         d['s%d' % k] = r
         d['s%dn' % k] = r[1:]
+        d['s%dw' % k] = 'w' + r[1:]
     return '\t' + o.fmt.format(**d)
 
 
 def sim_cost(ins, iters):
     """Cycles per pass of the instruction list (op, srcregs, dstregs), run
     `iters` times back to back; the last pass is measured."""
-    m = Machine()
+    m = HwMachine() if HW else Machine()
     start = 0
     for it in range(iters):
         if it == iters - 1:
@@ -388,6 +535,9 @@ def improve(out, iters, rng, steps):
     def cost_of(l):
         return fast_cost([packed[id(x)] for x in l], iters, nreg)
 
+    if HW:
+        cost_of = hw_coster(ins, iters, regid)
+
     cost = cost_of(ins)
     best = (cost, list(ins))
     temp = 1.0
@@ -414,3 +564,103 @@ def improve(out, iters, rng, steps):
             if c < best[0]:
                 best = (c, list(new))
     return best[0], [(o, reg, 0) for o, sr, dr, reg in best[1]]
+
+
+# ---- store pairing (post-pass on scheduled assembly text) ------------------
+
+_REG = __import__('re')
+
+
+def _regs_written(ln):
+    """Registers an instruction line writes, as ('v'|'x', number)."""
+    re = _REG
+    t = ln.split('//')[0].strip()
+    if not t or t.endswith(':'):
+        return set()
+    mn, _, ops = t.partition('\t') if '\t' in t else t.partition(' ')
+    ops = ops.strip()
+    out = set()
+
+    def reg(s):
+        m = re.match(r'([vqdsbhxw])(\d+)', s.strip())
+        if not m:
+            return None
+        return ('x' if m.group(1) in 'xw' else 'v', int(m.group(2)))
+
+    args = [a.strip() for a in re.split(r',(?![^\[]*\])(?![^{]*})', ops)] if ops else []
+    if mn.startswith('st') or mn.startswith('b') or mn in ('cmp', 'cmn', 'tst', 'ret', 'prfm', 'nop'):
+        pass
+    elif mn in ('ldp', 'ldnp'):
+        out |= {reg(args[0]), reg(args[1])}
+    elif mn.startswith('ld'):
+        if args and args[0].startswith('{'):
+            for r in re.findall(r'v(\d+)', args[0]):
+                out.add(('v', int(r)))
+        elif args:
+            out.add(reg(args[0]))
+    elif args:
+        out.add(reg(args[0]))
+    m = re.search(r'\[(x\d+|sp)[^\]]*\](!|,\s*(#|x))', ops)
+    if m and m.group(1) != 'sp':             # pre/post-index writeback
+        out.add(('x', int(m.group(1)[1:])))
+    if mn in ('subs', 'adds', 'ands', 'cmp', 'cmn', 'tst'):
+        out.add(('f', 0))
+    out.discard(None)
+    return out
+
+
+def pair_stores(lines):
+    """Merge `str qA, [xB, #o]` and `str qC, [xB, #o+16]` of one basic block
+    into `stp qA, qC, [xB, #o]` at the position of the later store. The
+    first store's register and the base must not be written in between, and
+    no load in between may read through the same base at an overlapping
+    offset, and no other store through it may overlap (accesses through other bases are assumed not to alias: true for the
+    generated kernels, whose stores and loads use distinct buffers). On the
+    in-order A55 (llvm-mca) an STP Q takes the store slot of one STR Q; on
+    out-of-order cores it halves the store uops."""
+    re = _REG
+    pat = re.compile(r'^\s*str\s+q(\d+),\s*\[(x\d+)(?:,\s*#(-?\d+))?\]\s*$')
+    lpat = re.compile(r'^\s*(?:ld|st)\w*\s.*\[(x\d+)(?:,\s*#(-?\d+))?\]')
+    L = list(lines)
+    st = {}
+    for i, ln in enumerate(L):
+        m = pat.match(ln.split('//')[0])
+        if m:
+            st[i] = (int(m.group(1)), m.group(2), int(m.group(3) or 0))
+    used = set()
+    for i in sorted(st):
+        if i in used:
+            continue
+        ri, bi, oi = st[i]
+        for j in sorted(st):
+            if j <= i or j in used:
+                continue
+            rj, bj, oj = st[j]
+            if bj != bi or abs(oj - oi) != 16:
+                continue
+            lo = min(oi, oj)
+            if lo < -1024 or lo > 1008 or ri == rj:
+                continue
+            ok = True
+            for k in range(i + 1, j):
+                w = _regs_written(L[k])
+                t = L[k].split('//')[0].strip()
+                if ('x', int(bi[1:])) in w or ('v', ri) in w or t.endswith(':') or \
+                        t.startswith('b') or t.startswith('ret'):
+                    ok = False
+                    break
+                m = lpat.match(L[k].split('//')[0])
+                if m and m.group(1) == bi:
+                    lo2 = int(m.group(2) or 0)
+                    if lo2 < oi + 16 and oi < lo2 + 32:
+                        ok = False
+                        break
+            if not ok:
+                continue
+            a, b = (ri, rj) if oi < oj else (rj, ri)
+            off = ', #%d' % lo if lo else ''
+            L[j] = '\tstp\tq%d, q%d, [%s%s]' % (a, b, bi, off)
+            L[i] = None
+            used |= {i, j}
+            break
+    return [x for x in L if x is not None]
