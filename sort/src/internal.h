@@ -89,8 +89,8 @@ struct dsp_search_btree {
 };
 
 /* Shared scalar helpers (radix sorts etc.), radix.c */
-void dsp_radix32(uint32_t *a, size_t n, uint32_t *tmp);                 /* unsigned ascending */
-void dsp_radix64(uint64_t *a, size_t n, uint64_t *tmp);
+void dsp_radix32(uint32_t *a, size_t n, uint32_t *tmp, unsigned sgn);   /* ascending; sgn 0x80: signed keys */
+void dsp_radix64(uint64_t *a, size_t n, uint64_t *tmp, unsigned sgn);
 void dsp_radix32_pairs32(uint32_t *k, uint32_t *v, size_t n, uint32_t *tk, uint32_t *tv);
 void dsp_radix32_pairs64(uint32_t *k, uint64_t *v, size_t n, uint32_t *tk, uint64_t *tv);
 void dsp_radix64_pairs32(uint64_t *k, uint32_t *v, size_t n, uint64_t *tk, uint32_t *tv);

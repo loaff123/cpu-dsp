@@ -21,13 +21,15 @@ static int offsets(uint32_t *h, size_t n)
     return 0;
 }
 
+/* sgn: the top digit is taken ^ 0x80, which sorts two's complement keys
+ * without a transform pass */
 #define RADIX_BODY(KT, ND, KEYOF, MOVE) \
     uint32_t h[ND][256]; \
     memset(h, 0, sizeof h); \
     for (size_t i = 0; i < n; i++) { \
         KT x = KEYOF(i); \
         for (int d = 0; d < ND; d++) \
-            h[d][(x >> (8 * d)) & 255]++; \
+            h[d][((x >> (8 * d)) & 255) ^ (d == ND - 1 ? sgn : 0)]++; \
     } \
     int odd = 0; \
     for (int d = 0; d < ND; d++) { \
@@ -35,18 +37,19 @@ static int offsets(uint32_t *h, size_t n)
             continue; \
         uint32_t *o = h[d]; \
         const unsigned sh = 8 * d; \
+        const unsigned dx = d == ND - 1 ? sgn : 0; \
         MOVE; \
         odd ^= 1; \
     }
 
-void dsp_radix32(uint32_t *a, size_t n, uint32_t *tmp)
+void dsp_radix32(uint32_t *a, size_t n, uint32_t *tmp, unsigned sgn)
 {
     uint32_t *src = a, *dst = tmp;
 #define KO(i) src[i]
     RADIX_BODY(uint32_t, 4, KO, {
         for (size_t i = 0; i < n; i++) {
             uint32_t x = src[i];
-            dst[o[(x >> sh) & 255]++] = x;
+            dst[o[((x >> sh) & 255) ^ dx]++] = x;
         }
         uint32_t *t = src; src = dst; dst = t;
     })
@@ -55,14 +58,14 @@ void dsp_radix32(uint32_t *a, size_t n, uint32_t *tmp)
         memcpy(a, src, n * sizeof *a);
 }
 
-void dsp_radix64(uint64_t *a, size_t n, uint64_t *tmp)
+void dsp_radix64(uint64_t *a, size_t n, uint64_t *tmp, unsigned sgn)
 {
     uint64_t *src = a, *dst = tmp;
 #define KO(i) src[i]
     RADIX_BODY(uint64_t, 8, KO, {
         for (size_t i = 0; i < n; i++) {
             uint64_t x = src[i];
-            dst[o[(x >> sh) & 255]++] = x;
+            dst[o[((x >> sh) & 255) ^ dx]++] = x;
         }
         uint64_t *t = src; src = dst; dst = t;
     })
@@ -73,12 +76,13 @@ void dsp_radix64(uint64_t *a, size_t n, uint64_t *tmp)
 
 void dsp_radix16(uint16_t *a, size_t n, uint16_t *tmp)
 {
+    const unsigned sgn = 0;
     uint16_t *src = a, *dst = tmp;
 #define KO(i) src[i]
     RADIX_BODY(uint16_t, 2, KO, {
         for (size_t i = 0; i < n; i++) {
             uint16_t x = src[i];
-            dst[o[(x >> sh) & 255]++] = x;
+            dst[o[((x >> sh) & 255) ^ dx]++] = x;
         }
         uint16_t *t = src; src = dst; dst = t;
     })
@@ -90,12 +94,13 @@ void dsp_radix16(uint16_t *a, size_t n, uint16_t *tmp)
 #define RADIX_PAIRS(NAME, KT, VT, ND) \
 void NAME(KT *k, VT *v, size_t n, KT *tk, VT *tv) \
 { \
+    const unsigned sgn = 0; \
     KT *sk = k, *dk = tk; \
     VT *sv = v, *dv = tv; \
     RADIX_BODY(KT, ND, KO, { \
         for (size_t i = 0; i < n; i++) { \
             KT x = sk[i]; \
-            uint32_t p = o[(x >> sh) & 255]++; \
+            uint32_t p = o[((x >> sh) & 255) ^ dx]++; \
             dk[p] = x; \
             dv[p] = sv[i]; \
         } \

@@ -88,9 +88,13 @@ static void sort32(uint32_t *a, size_t n, int kind, unsigned flags, void *tmp)
     if (n >= K->radix32_min) {
         void *own, *t = dsp_tmp_get(tmp, n * 4, &own);
         if (t) {
-            dsp_xform32u(a, n, kind, desc, 0, 1);
-            dsp_radix32(a, n, (uint32_t *)t);
-            dsp_xform32u(a, n, kind, desc, 1, 1);
+            /* signed or float keys: transform into the signed domain (no
+             * pass for plain int32) and let the radix flip the top digit */
+            if (kind || desc)
+                dsp_xform32u(a, n, kind, desc, 0, 0);
+            dsp_radix32(a, n, (uint32_t *)t, 0x80);
+            if (kind || desc)
+                dsp_xform32u(a, n, kind, desc, 1, 0);
             dsp_tmp_put(own);
             return;
         }
@@ -111,9 +115,11 @@ static void sort64(uint64_t *a, size_t n, int kind, unsigned flags, void *tmp)
     if (n >= K->radix64_min) {
         void *own, *t = dsp_tmp_get(tmp, n * 8, &own);
         if (t) {
-            dsp_xform64u(a, n, kind, desc, 0, 1);
-            dsp_radix64(a, n, (uint64_t *)t);
-            dsp_xform64u(a, n, kind, desc, 1, 1);
+            if (kind || desc)
+                dsp_xform64u(a, n, kind, desc, 0, 0);
+            dsp_radix64(a, n, (uint64_t *)t, 0x80);
+            if (kind || desc)
+                dsp_xform64u(a, n, kind, desc, 1, 0);
             dsp_tmp_put(own);
             return;
         }

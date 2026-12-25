@@ -192,7 +192,7 @@ int main(int argc, char **argv)
     switch (opc) {
     case 0: EACH dsp_sort_i32(i32 + r * n, n, 0, tmp); break;
     case 1: EACH dsp_kern_get()->sort32(i32 + r * n, n); break;
-    case 2: EACH dsp_radix32((uint32_t *)i32 + r * n, n, tmp); break;
+    case 2: EACH dsp_radix32((uint32_t *)i32 + r * n, n, tmp, 0x80); break;
     case 3: EACH dsp_sort_f32(f32 + r * n, n, 0, tmp); break;
     case 4: EACH dsp_sort_i32(i32 + r * n, n, DSP_SORT_DESC, tmp); break;
     case 5: EACH dsp_sort_i64(i64 + r * n, n, 0, tmp); break;
