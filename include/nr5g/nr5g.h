@@ -21,6 +21,19 @@ extern "C" {
 #pragma GCC visibility push(default)   /* the library builds with -fvisibility=hidden */
 #endif
 
+/* ---- Kernel family (optional; AArch64) ---------------------------------- */
+
+/* The library picks per call between kernels scheduled for in-order cores
+ * (Cortex-A55 class) and for out-of-order cores (Cortex-A78 class) from the
+ * core the calling thread runs on. A thread that knows where it runs (e.g.
+ * pinned to the big cluster) can fix the choice for its own calls, which
+ * also skips the per-call lookup on big.LITTLE systems. Results are
+ * identical whichever kernels run; this affects speed only. Applies to all
+ * nr5g_, lte_ and dvb_ calls made by the calling thread. Returns the
+ * previous setting; ignored off AArch64. */
+enum nr5g_core { NR5G_CORE_AUTO = 0, NR5G_CORE_LITTLE = 1, NR5G_CORE_BIG = 2 };
+int nr5g_set_core(enum nr5g_core c);
+
 /* ---- CRC (TS 38.212 5.1) ------------------------------------------------ */
 
 enum nr5g_crc_type {
@@ -85,9 +98,25 @@ void nr5g_ldpc_rate_match(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_
                           const uint8_t *d, uint8_t *e);
 /* Inverse: deinterleave LLRs e[0..E-1] and add into soft buffer w[0..N-1]
  * (saturating; set w to 0 before the first transmission). Filler positions
- * are set to +127. */
+ * are set to +127.
+ * HARQ: w is the code block's soft buffer for one HARQ process. Zero it on
+ * new data (NDI toggled), then call this once per (re)transmission with that
+ * transmission's rv and E: incremental redundancy and chase combining both
+ * follow. LLRs must be on an absolute scale (proportional to the true LLR,
+ * e.g. 4 x 2y/sigma^2) so that the sum weights each transmission by its SNR;
+ * do not normalise LLRs per transmission. */
 void nr5g_ldpc_rate_recover(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_rm *rm,
                             const int8_t *e, int8_t *w);
+/* Soft-buffer extent for nr5g_ldpc_dec_cfg.n_rx: returns max(prev, highest
+ * buffer index written by this transmission + 1), or Ncb once the circular
+ * buffer has wrapped. Start with prev = 0 on new data and carry the result
+ * across retransmissions. */
+uint32_t nr5g_ldpc_rx_extent(const struct nr5g_ldpc_seg *s, const struct nr5g_ldpc_rm *rm,
+                             uint32_t prev);
+/* Limited buffer rate matching (5.4.2.1): N_ref = floor(TBS_LBRM / (C * 2/3)),
+ * for nr5g_ldpc_rm_params. TBS_LBRM per TS 38.212 5.4.2.1 / 38.214 from the
+ * configured maximum layers, modulation and PRBs. */
+uint32_t nr5g_ldpc_lbrm_nref(uint32_t TBS_LBRM, int C);
 
 /* Decoder. One context per thread; reusable for any (bg, Z). */
 struct nr5g_ldpc_dec;
@@ -99,9 +128,10 @@ struct nr5g_ldpc_dec_cfg {
     int offset;        /* min-sum offset in LLR LSBs */
     int c2v_max;       /* check-to-variable magnitude clamp, 0 = default (31) */
     int fixed_iter;    /* nonzero: always run max_iter iterations (benchmarking) */
-    uint32_t n_rx;     /* highest soft-buffer index that holds energy + 1
-                          (Ncb, or E + k0 for a first transmission); rows whose
-                          parity lies beyond it are skipped. 0 = N. */
+    uint32_t n_rx;     /* highest soft-buffer index that holds energy + 1,
+                          as tracked by nr5g_ldpc_rx_extent over the HARQ
+                          transmissions; rows whose parity lies beyond it are
+                          skipped (same decisions, less work). 0 = N. */
 };
 /* Decode soft buffer w[0..N-1] into K hard bits c (filler positions
  * included). Returns iterations used, negated if parity did not converge. */
