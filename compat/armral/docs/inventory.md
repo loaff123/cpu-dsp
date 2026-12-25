@@ -120,28 +120,28 @@ implemented; none returns ARMRAL_UNSUPPORTED except where ArmRAL itself does
 | MIMO solve | `armral_solve_2x2_f32` | new (NEON, ArmRAL FMA order) | numeric (298/300 bit-identical) |
 | MIMO solve | `armral_solve_2x4_f32` | new (NEON, ArmRAL FMA order) | numeric (298/300 bit-identical) |
 | MIMO solve | `armral_solve_4x4_f32` | new (NEON, ArmRAL FMA order) | numeric (298/300 bit-identical) |
-| Matrix | `armral_cmplx_mat_mult_2x2_f16` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_mult_2x2_f32` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_mult_2x2_f32_iq` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_mult_4x4_f16` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_mult_4x4_f32` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_mult_4x4_f32_iq` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_batch_f32` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_batch_f32_pa` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_batch_i16` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_batch_i16_32bit` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_batch_i16_32bit_pa` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_batch_i16_pa` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_f16` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_f32` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_i16` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_mat_vec_mult_i16_32bit` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_matmul_aah_f32` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_matmul_ahb_f32` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_matmul_f32` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_matmul_i16` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_matmul_i16_32bit` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
-| Matrix | `armral_cmplx_matmul_i16_noalloc` | new (NEON GEMM kernels) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_mult_2x2_f16` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_mult_2x2_f32` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_mult_2x2_f32_iq` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_mult_4x4_f16` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_mult_4x4_f32` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_mult_4x4_f32_iq` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_batch_f32` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_batch_f32_pa` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_batch_i16` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_batch_i16_32bit` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_batch_i16_32bit_pa` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_batch_i16_pa` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_f16` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_f32` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_i16` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_mat_vec_mult_i16_32bit` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_matmul_aah_f32` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_matmul_ahb_f32` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_matmul_f32` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_matmul_i16` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_matmul_i16_32bit` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
+| Matrix | `armral_cmplx_matmul_i16_noalloc` | new (NEON GEMM kernels; ofdm/ precoding uses another layout) | int16 bit-exact; float numeric |
 | Modem | `armral_demodulation` | new (ArmRAL arithmetic) | bit-exact |
 | Modem | `armral_modulation` | new (ArmRAL arithmetic) | bit-exact |
 | Polar | `armral_polar_decode_block` | wrap cpu-fec (nr5g_polar_decode, fast-SSCL) | FER equal; noiseless bit-exact |
@@ -156,8 +156,8 @@ implemented; none returns ARMRAL_UNSUPPORTED except where ArmRAL itself does
 | SVD | `armral_svd_cf32` | new (one-sided Jacobi, NEON) | numeric |
 | SVD | `armral_svd_cf32_noalloc` | new (one-sided Jacobi, NEON) | numeric |
 | SVD | `armral_svd_cf32_noalloc_buffer_size` | new (one-sided Jacobi, NEON) | numeric |
-| Sequence | `armral_scramble_code_block` | new | bit-exact |
-| Sequence | `armral_seq_generator` | new | bit-exact |
+| Sequence | `armral_scramble_code_block` | new (XOR with the caller's sequence; ofdm/ generates its own) | bit-exact |
+| Sequence | `armral_seq_generator` | wrap sibling ofdm/ (dsp_seq_gold_packed) | bit-exact |
 | TBCC | `armral_tail_biting_convolutional_decode_block` | new (NEON wrap-around Viterbi) | FER equal; noiseless bit-exact |
 | TBCC | `armral_tail_biting_convolutional_decode_block_noalloc` | new (NEON wrap-around Viterbi) | FER equal; noiseless bit-exact |
 | TBCC | `armral_tail_biting_convolutional_decode_block_noalloc_buffer_size` | new (NEON wrap-around Viterbi) | FER equal; noiseless bit-exact |
@@ -192,4 +192,4 @@ implemented; none returns ARMRAL_UNSUPPORTED except where ArmRAL itself does
 | Vector | `armral_cmplx_vecmul_i16` | new (NEON) | int16 bit-exact; float numeric |
 | Vector | `armral_cmplx_vecmul_i16_2` | new (NEON) | int16 bit-exact; float numeric |
 
-Summary: new in compat 98, status only 3, wrap cpu-fec 35, wrap sibling 47.
+Summary: new in compat 97, status only 3, wrap cpu-fec 35, wrap sibling 48.

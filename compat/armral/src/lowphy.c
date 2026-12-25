@@ -5,6 +5,9 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include "compat_int.h"
+#ifdef ARMRAL_COMPAT_HAVE_DSP_OFDM
+#include "dsp/ofdm.h"
+#endif
 
 /* ---- Gold sequence: x1, x2 windows hold x(k .. k + 30) in bits 0..30;
  * a step of j <= 28 bits produces x(k + 31 .. k + 30 + j) at once. ---- */
@@ -34,6 +37,12 @@ armral_status armral_seq_generator(uint32_t sequence_len, uint32_t seed, uint8_t
 {
     if (!p_dst)
         return ARMRAL_ARGUMENT_ERROR;
+#ifdef ARMRAL_COMPAT_HAVE_DSP_OFDM
+    /* cpu-dsp ofdm/ Gold generator; ArmRAL writes whole bytes of sequence,
+     * so ask for the length rounded up to a byte */
+    dsp_seq_gold_packed(seed & 0x7fffffff, 0, p_dst, ((size_t)sequence_len + 7) & ~(size_t)7);
+    return ARMRAL_SUCCESS;
+#endif
     uint32_t w1 = 1, w2 = seed & 0x7fffffff, o1, o2;
     for (int i = 0; i < 1600 / 25; i++) {        /* Nc = 1600 */
         w1 = step1(w1, 25, &o1);
