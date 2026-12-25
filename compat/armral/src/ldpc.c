@@ -270,6 +270,16 @@ static armral_status rate_match(armral_ldpc_graph_t bg, uint32_t z, uint32_t e, 
     struct rm r;
     if (!src || !dst || rm_setup(bg, z, e, nref, F, k, rv, mod, &r))
         return ARMRAL_ARGUMENT_ERROR;
+    struct nr5g_ldpc_seg sg;
+    if (!make_seg(bg, z, F, &sg) && k == sg.K) {
+        /* cpu-fec's byte-domain rate matcher between NEON unpack / pack */
+        uint8_t *d = sel, *ev = sel + r.N + 64;
+        struct nr5g_ldpc_rm rm = {.E = e, .Ncb = r.Ncb, .k0 = r.k0, .Qm = (uint8_t)r.Qm};
+        nr5g_unpack(src, d, r.N);
+        nr5g_ldpc_rate_match(&sg, &rm, d, ev);
+        nr5g_pack(ev, dst, e);
+        return ARMRAL_SUCCESS;
+    }
     /* bit selection into sel (packed), then the Qm x E/Qm transpose */
     RM_RUNS(&r, { ac_copy_bits(sel, T, src, P, LEN); });
     const uint32_t Q = r.Qm, R = e / Q;
@@ -286,7 +296,7 @@ armral_status armral_ldpc_rate_matching(armral_ldpc_graph_t bg, uint32_t z, uint
                                         uint32_t rv, armral_modulation_type mod,
                                         const uint8_t *src, uint8_t *dst)
 {
-    uint8_t *sel = ac_scratch(2, (e + 7) / 8 + 16);
+    uint8_t *sel = ac_scratch(2, 68 * 384 + e + 256);
     if (!sel)
         return ARMRAL_FAIL;
     return rate_match(bg, z, e, nref, len_filler_bits, k, rv, mod, src, dst, sel);

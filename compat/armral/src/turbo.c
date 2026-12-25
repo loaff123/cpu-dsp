@@ -195,25 +195,38 @@ static inline int32_t tmap(const struct trm *t, uint32_t m)
     return y < t->ND ? -1 : (int32_t)(t->D + y - t->ND);
 }
 
+/* map[m] for every circular-buffer position, without divisions */
+static void tmap_all(const struct trm *t, int32_t *map)
+{
+    const uint32_t R = t->R, Kpi = t->Kpi, D = t->D, ND = t->ND;
+    for (uint32_t c = 0; c < 32; c++)
+        for (uint32_t r = 0; r < R; r++) {
+            uint32_t y = 32 * r + lte_subblock_pi[c], m = c * R + r;
+            uint32_t y2 = y + 1 == Kpi ? 0 : y + 1;
+            map[m] = y < ND ? -1 : (int32_t)(y - ND);
+            map[Kpi + 2 * m] = y < ND ? -1 : (int32_t)(D + y - ND);
+            map[Kpi + 2 * m + 1] = y2 < ND ? -1 : (int32_t)(2 * D + y2 - ND);
+        }
+}
+
 static armral_status rate_match(uint32_t d, uint32_t e, uint32_t rv, const uint8_t *s0,
                                 const uint8_t *s1, const uint8_t *s2, uint8_t *dst)
 {
     struct trm t;
     if (!s0 || !s1 || !s2 || !dst || e == 0 || trm_setup(d, rv, &t))
         return ARMRAL_ARGUMENT_ERROR;
-    const uint8_t *s[3] = {s0, s1, s2};
-    memset(dst, 0, (e + 7) / 8);
-    uint32_t m = t.k0 % t.Kw;
-    for (uint32_t q = 0; q < e;) {
-        int32_t j = tmap(&t, m);
-        if (j >= 0) {
-            if (ac_getbit(s[j / d], (uint32_t)j % d))
-                dst[q >> 3] |= (uint8_t)(0x80u >> (q & 7));
-            q++;
-        }
-        if (++m == t.Kw)
-            m = 0;
-    }
+    /* cpu-fec's byte-domain rate matcher between NEON unpack / pack */
+    uint8_t *buf = ac_scratch(1, 3 * (size_t)d + e + 64);
+    if (!buf)
+        return ARMRAL_FAIL;
+    struct lte_rm rm;
+    if (lte_turbo_rm_params((int)d - 4, 0, (int)rv, e, 0, &rm))
+        return ARMRAL_ARGUMENT_ERROR;
+    nr5g_unpack(s0, buf, d);
+    nr5g_unpack(s1, buf + d, d);
+    nr5g_unpack(s2, buf + 2 * d, d);
+    lte_turbo_rate_match(&rm, buf, buf + 3 * d);
+    nr5g_pack(buf + 3 * d, dst, e);
     return ARMRAL_SUCCESS;
 }
 
@@ -245,13 +258,15 @@ static armral_status rate_recover(uint32_t d, uint32_t e, uint32_t rv, const int
         return ARMRAL_ARGUMENT_ERROR;
     /* As ArmRAL: repetitions combine (saturating) in the circular buffer
      * first, then the buffer is added (saturating) to the d streams. */
-    int8_t *w = ac_scratch(1, t.Kw + 16);
+    int8_t *w = ac_scratch(1, t.Kw * 5 + 64);
     if (!w)
         return ARMRAL_FAIL;
+    int32_t *map = (int32_t *)(w + ((t.Kw + 63) & ~63u));
+    tmap_all(&t, map);
     memset(w, 0, t.Kw);
     uint32_t m = t.k0 % t.Kw;
     for (uint32_t q = 0; q < e;) {
-        if (tmap(&t, m) >= 0) {
+        if (map[m] >= 0) {
             w[m] = ac_sat8(w[m] + src[q]);
             q++;
         }
@@ -260,9 +275,10 @@ static armral_status rate_recover(uint32_t d, uint32_t e, uint32_t rv, const int
     }
     int8_t *s[3] = {d0, d1, d2};
     for (m = 0; m < t.Kw; m++) {
-        int32_t j = tmap(&t, m);
+        int32_t j = map[m];
         if (j >= 0) {
-            int8_t *p = s[j / d] + (uint32_t)j % d;
+            uint32_t st = (uint32_t)j >= 2 * d ? 2 : (uint32_t)j >= d ? 1 : 0;
+            int8_t *p = s[st] + (uint32_t)j - st * d;
             *p = ac_sat8(*p + w[m]);
         }
     }
