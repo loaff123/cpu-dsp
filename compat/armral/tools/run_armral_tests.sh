@@ -1,0 +1,28 @@
+#!/bin/sh
+# run_armral_tests.sh <armral-src> <libarmral_compat.a> <libarmral_utils.a> <out-dir> [CXX] [RUN]
+# Build every test of ArmRAL's own suite (add_armral_test in its
+# CMakeLists.txt) against cpu-dsp's armral.h and libarmral_compat instead
+# of ArmRAL, run it, and print one PASS/FAIL/BUILD-FAIL line per test.
+# libarmral_utils.a is ArmRAL's test-utility library (random numbers,
+# reference maths); it contains no armral_* functions.
+set -u
+src=$1; lib=$2; utils=$3; out=$4; cxx=${5:-g++}; run=${6:-}
+here=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$out"
+grep -A2 'add_armral_test(' "$src/CMakeLists.txt" | tr '\n' ' ' | sed 's/--/\n/g' |
+  sed -n 's/.*add_armral_test( *\([a-z0-9_]*\) *\([^ )]*\)).*/\1 \2/p' | sort -u |
+while read -r name file; do
+  exe="$out/$name"
+  if ! $cxx -O2 -mcpu=cortex-a55 -std=c++20 -I"$here/include" -I"$src/utils" -I"$src/src" \
+      -I"$src/src/UpperPHY/Turbo" -o "$exe" "$src/$file" "$lib" "$utils" -lm -lpthread -static \
+      > "$out/$name.build.log" 2>&1; then
+    echo "BUILD-FAIL $name"
+    continue
+  fi
+  if timeout 1800 $run "$exe" > "$out/$name.log" 2>&1; then
+    echo "PASS $name"
+  else
+    echo "FAIL $name"
+  fi
+  rm -f "$exe"
+done

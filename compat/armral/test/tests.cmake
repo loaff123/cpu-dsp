@@ -38,3 +38,13 @@ if(ARMRAL_COMPAT_REF_LIB)
   target_link_libraries(golden_gen armral_compat ${_ref} ${_cxx} Threads::Threads)
   set_target_properties(golden_gen PROPERTIES LINKER_LANGUAGE CXX)
 endif()
+
+# ArmRAL vs cpu-dsp benchmark (bench/compat_bench.c), also the input of
+# tools/mca_trace.py for llvm-mca cycle estimates.
+if(ARMRAL_COMPAT_REF_LIB)
+  add_executable(compat_bench ${_ac}/bench/compat_bench.c)
+  target_include_directories(compat_bench PRIVATE ${_ac}/test/ref)
+  add_dependencies(compat_bench armral_ref_lib)
+  target_link_libraries(compat_bench armral_compat ${_ref} ${_cxx} Threads::Threads m)
+  set_target_properties(compat_bench PROPERTIES LINKER_LANGUAGE CXX)
+endif()
