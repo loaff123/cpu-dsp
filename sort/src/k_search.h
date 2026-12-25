@@ -338,9 +338,39 @@ static size_t K(btree_lb)(const struct dsp_search_btree *t, int32_t key)
     return c;
 }
 
+/* four queries descend together, so their node loads overlap */
 static void K(btree_lb_batch)(const struct dsp_search_btree *t, const int32_t *q, size_t m, uint32_t *out)
 {
-    for (size_t j = 0; j < m; j++)
+    size_t j = 0;
+    size_t nb = (t->n + 15) / 16;
+    for (; j + 4 <= m && t->n >= 16; j += 4) {
+        size_t i0 = 0, i1 = 0, i2 = 0, i3 = 0;
+        for (unsigned l = 0; l < t->levels; l++) {
+            const int32_t *nd = t->nodes + 16 * t->off[l];
+            size_t cnt = l + 1 < t->levels ? t->off[l + 2] - t->off[l + 1] : nb;
+            i0 = i0 * 17 + node_rank(nd + 16 * i0, q[j]);
+            i1 = i1 * 17 + node_rank(nd + 16 * i1, q[j + 1]);
+            i2 = i2 * 17 + node_rank(nd + 16 * i2, q[j + 2]);
+            i3 = i3 * 17 + node_rank(nd + 16 * i3, q[j + 3]);
+            i0 = i0 < cnt ? i0 : cnt - 1;
+            i1 = i1 < cnt ? i1 : cnt - 1;
+            i2 = i2 < cnt ? i2 : cnt - 1;
+            i3 = i3 < cnt ? i3 : cnt - 1;
+        }
+        size_t ii[4] = {i0, i1, i2, i3};
+        for (int k = 0; k < 4; k++) {
+            size_t s0 = 16 * ii[k];
+            if (s0 + 16 <= t->n) {
+                out[j + k] = (uint32_t)(s0 + node_rank(t->a + s0, q[j + k]));
+            } else {
+                size_t c = s0;
+                while (c < t->n && t->a[c] < q[j + k])
+                    c++;
+                out[j + k] = (uint32_t)c;
+            }
+        }
+    }
+    for (; j < m; j++)
         out[j] = (uint32_t)K(btree_lb)(t, q[j]);
 }
 
