@@ -20,30 +20,56 @@
 
 static inline unsigned par7(unsigned x) { return (unsigned)__builtin_parity(x); }
 
+/* 64 bits of the circularly extended input starting at bit o (bit 0 of the
+ * extension is x[k - 6]): big-endian window of the byte buffer e. */
+static inline uint64_t win64(const uint8_t *e, uint32_t o)
+{
+    const uint8_t *p = e + (o >> 3);
+    uint64_t hi, lo;
+    memcpy(&hi, p, 8);
+    hi = __builtin_bswap64(hi);
+    lo = p[8];
+    unsigned sh = o & 7;
+    return sh ? (hi << sh) | (lo >> (8 - sh)) : hi;
+}
+
 armral_status armral_tail_biting_convolutional_encode_block(const uint8_t *src, uint32_t k,
                                                             uint8_t *dst0, uint8_t *dst1,
                                                             uint8_t *dst2)
 {
     if (!src || !dst0 || !dst1 || !dst2 || k < 6)
         return ARMRAL_ARGUMENT_ERROR;
-    unsigned s = 0;                      /* bit j = x[i-6+j] */
+    /* e = x[k-6..k-1] followed by x[0..k-1], packed, zero padded */
+    uint8_t *e = ac_scratch(0, (k + 6) / 8 + 32);
+    if (!e)
+        return ARMRAL_FAIL;
+    const uint32_t eb = (k + 6 + 7) / 8 + 16;
+    memset(e, 0, eb);
     for (uint32_t j = 0; j < 6; j++)
-        s |= (unsigned)ac_getbit(src, k - 6 + j) << j;
-    const uint32_t nb = (k + 7) / 8;
-    for (uint32_t b = 0; b < nb; b++) {
-        unsigned in = src[b], o0 = 0, o1 = 0, o2 = 0;
-        int nbits = b + 1 < nb || (k & 7) == 0 ? 8 : (int)(k & 7);
-        for (int t = 0; t < 8; t++) {
-            unsigned u = t < nbits ? (in >> (7 - t)) & 1 : 0;
-            unsigned r = u << 6 | s;
-            o0 = o0 << 1 | (t < nbits ? par7(r & G0) : 0);
-            o1 = o1 << 1 | (t < nbits ? par7(r & G1) : 0);
-            o2 = o2 << 1 | (t < nbits ? par7(r & G2) : 0);
-            s = s >> 1 | u << 5;
+        if (ac_getbit(src, k - 6 + j))
+            e[j >> 3] |= (uint8_t)(0x80u >> j);
+    ac_copy_bits(e, 6, src, 0, k);
+    /* output bit i = XOR over taps d of x[i - d] = e[i + 6 - d]; tap d is
+     * generator bit 6 - d (bit 6: the current input) */
+    static const unsigned g[3] = {G0, G1, G2};
+    uint8_t *dst[3] = {dst0, dst1, dst2};
+    for (uint32_t i = 0; i < k; i += 64) {
+        uint64_t w[7];
+        for (int d = 0; d <= 6; d++)
+            w[d] = win64(e, i + 6 - (uint32_t)d);
+        uint32_t nb = k - i < 64 ? k - i : 64;
+        uint64_t keep = nb == 64 ? ~0ull : ~(~0ull >> nb);
+        for (int s = 0; s < 3; s++) {
+            uint64_t o = 0;
+            for (int d = 0; d <= 6; d++)
+                if (g[s] >> (6 - d) & 1)
+                    o ^= w[d];
+            o &= keep;
+            uint8_t bytes[8];
+            uint64_t be = __builtin_bswap64(o);
+            memcpy(bytes, &be, 8);
+            memcpy(dst[s] + i / 8, bytes, (nb + 7) / 8);
         }
-        dst0[b] = (uint8_t)o0;
-        dst1[b] = (uint8_t)o1;
-        dst2[b] = (uint8_t)o2;
     }
     return ARMRAL_SUCCESS;
 }

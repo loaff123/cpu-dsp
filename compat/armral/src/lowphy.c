@@ -252,6 +252,42 @@ armral_status armral_corr_coeff_i16(uint32_t n, const armral_cmplx_int16_t *a,
     uint32_t i = 0;
     /* blocks of 8: per-lane saturating Q31 power sums (lane l: elements l
      * and l + 4), per-block saturating Q31 products */
+#if AC_NEON
+    {
+        int32x4_t vxm = vdupq_n_s32(0), vym = vxm, vxr = vxm, vxi = vxm, vyr = vxm, vyi = vxm;
+        int64x2_t vpr = vdupq_n_s64(0), vpi = vpr;
+        for (; i + 8 <= n; i += 8) {
+            int16x8x2_t p = vld2q_s16(x + 2 * i), q = vld2q_s16(y + 2 * i);
+            vxr = vpadalq_s16(vxr, p.val[0]);
+            vxi = vpadalq_s16(vxi, p.val[1]);
+            vyr = vpadalq_s16(vyr, q.val[0]);
+            vyi = vpadalq_s16(vyi, q.val[1]);
+            int32x4_t ar = vqdmull_high_s16(p.val[0], q.val[0]);
+            ar = vqdmlal_s16(ar, vget_low_s16(p.val[0]), vget_low_s16(q.val[0]));
+            ar = vqdmlal_high_s16(ar, p.val[1], q.val[1]);
+            ar = vqdmlal_s16(ar, vget_low_s16(p.val[1]), vget_low_s16(q.val[1]));
+            int32x4_t ai = vqdmull_high_s16(p.val[1], q.val[0]);
+            ai = vqdmlal_s16(ai, vget_low_s16(p.val[1]), vget_low_s16(q.val[0]));
+            ai = vqdmlsl_high_s16(ai, p.val[0], q.val[1]);
+            ai = vqdmlsl_s16(ai, vget_low_s16(p.val[0]), vget_low_s16(q.val[1]));
+            vpr = vpadalq_s32(vpr, ar);
+            vpi = vpadalq_s32(vpi, ai);
+            vxm = vqdmlal_high_s16(vxm, p.val[0], p.val[0]);
+            vxm = vqdmlal_s16(vxm, vget_low_s16(p.val[0]), vget_low_s16(p.val[0]));
+            vxm = vqdmlal_high_s16(vxm, p.val[1], p.val[1]);
+            vxm = vqdmlal_s16(vxm, vget_low_s16(p.val[1]), vget_low_s16(p.val[1]));
+            vym = vqdmlal_high_s16(vym, q.val[0], q.val[0]);
+            vym = vqdmlal_s16(vym, vget_low_s16(q.val[0]), vget_low_s16(q.val[0]));
+            vym = vqdmlal_high_s16(vym, q.val[1], q.val[1]);
+            vym = vqdmlal_s16(vym, vget_low_s16(q.val[1]), vget_low_s16(q.val[1]));
+        }
+        vst1q_s32(xm, vxm);
+        vst1q_s32(ym, vym);
+        xr = vaddvq_s32(vxr); xi = vaddvq_s32(vxi); yr = vaddvq_s32(vyr); yi = vaddvq_s32(vyi);
+        pr = vaddvq_s64(vpr);
+        pi = vaddvq_s64(vpi);
+    }
+#endif
     for (; i + 8 <= n; i += 8) {
         const int16_t *p = x + 2 * i, *q = y + 2 * i;
         for (int l = 0; l < 4; l++) {

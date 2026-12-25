@@ -13,16 +13,18 @@ grep -A2 'add_armral_test(' "$src/CMakeLists.txt" | tr '\n' ' ' | sed 's/--/\n/g
   sed -n 's/.*add_armral_test( *\([a-z0-9_]*\) *\([^ )]*\)).*/\1 \2/p' | sort -u |
 while read -r name file; do
   exe="$out/$name"
+  # resumable: skip tests that already have a result
+  if [ -f "$out/$name.result" ]; then cat "$out/$name.result"; continue; fi
   if ! $cxx -O2 -mcpu=cortex-a55 -std=c++20 -I"$here/include" -I"$src/utils" -I"$src/src" \
       -I"$src/src/UpperPHY/Turbo" -o "$exe" "$src/$file" "$lib" "$utils" -lm -lpthread -static \
       > "$out/$name.build.log" 2>&1; then
-    echo "BUILD-FAIL $name"
+    echo "BUILD-FAIL $name" | tee "$out/$name.result"
     continue
   fi
   if timeout 1800 $run "$exe" > "$out/$name.log" 2>&1; then
-    echo "PASS $name"
+    echo "PASS $name" | tee "$out/$name.result"
   else
-    echo "FAIL $name"
+    echo "FAIL $name" | tee "$out/$name.result"
   fi
   rm -f "$exe"
 done
