@@ -147,10 +147,19 @@ armral_status armral_modulation(uint32_t nbits, armral_modulation_type mod_type,
         }
         break;
     }
-    case ARMRAL_MOD_16QAM:
-        for (uint32_t i = 0; i < ns; i++)
-            p_dst[i] = con16[(p_src[i / 2] >> (i & 1 ? 0 : 4)) & 15];
+    case ARMRAL_MOD_16QAM: {
+        uint32_t t[16], *o = (uint32_t *)p_dst;
+        memcpy(t, con16, sizeof t);
+        uint32_t i = 0;
+        for (; i + 2 <= ns; i += 2) {
+            uint8_t b = p_src[i / 2];
+            o[i] = t[b >> 4];
+            o[i + 1] = t[b & 15];
+        }
+        if (i < ns)
+            o[i] = t[p_src[i / 2] >> 4];
         break;
+    }
     case ARMRAL_MOD_64QAM:
         for (uint32_t i = 0; i < ns; i += 4) {
             uint32_t w = (uint32_t)p_src[3 * (i / 4)] << 16 | (uint32_t)p_src[3 * (i / 4) + 1] << 8 |
@@ -159,10 +168,22 @@ armral_status armral_modulation(uint32_t nbits, armral_modulation_type mod_type,
                 p_dst[i + j] = con64[(w >> (18 - 6 * j)) & 63];
         }
         break;
-    case ARMRAL_MOD_256QAM:
-        for (uint32_t i = 0; i < ns; i++)
-            p_dst[i] = con256[p_src[i]];
+    case ARMRAL_MOD_256QAM: {
+        const uint32_t *t = (const uint32_t *)con256;
+        uint32_t *o = (uint32_t *)p_dst;
+        uint32_t i = 0;
+        for (; i + 4 <= ns; i += 4) {
+            uint32_t b;
+            memcpy(&b, p_src + i, 4);
+            o[i] = t[b & 255];
+            o[i + 1] = t[(b >> 8) & 255];
+            o[i + 2] = t[(b >> 16) & 255];
+            o[i + 3] = t[b >> 24];
+        }
+        for (; i < ns; i++)
+            o[i] = t[p_src[i]];
         break;
+    }
     }
     return ARMRAL_SUCCESS;
 }
@@ -191,29 +212,40 @@ armral_status armral_demodulation(uint32_t n_symbols, uint16_t ulp, armral_modul
     const int16_t *x = (const int16_t *)p_src;
     uint32_t i = 0;
 #if AC_NEON
-    for (; i + 4 <= n_symbols; i += 4) {
-        int16x8_t r = vld1q_s16(x + 2 * i);  /* re, im interleaved: c0 c1 pairs */
-        int8x8_t l[4];
-        l[0] = vqmovn_s16(vqrdmulhq_n_s16(r, w));
-        for (int k = 0; k < nl; k++) {
-            r = vabaq_s16(vdupq_n_s16(thr[nl][k]), r, vdupq_n_s16(0));
-            l[k + 1] = vqmovn_s16(vqrdmulhq_n_s16(r, nw));
-        }
-        /* output per symbol: (re, im) pairs of each level */
+    /* 8 symbols per step: 16 int16 values (re, im pairs) -> per level 16
+     * LLRs; levels interleave per symbol as 16-bit (re, im) units */
+    const int16x8_t z = vdupq_n_s16(0);
+    const int16x8_t t1 = vdupq_n_s16(thr[nl][0]), t2 = vdupq_n_s16(thr[nl][1]), t3 = vdupq_n_s16(thr[nl][2]);
+    for (; i + 8 <= n_symbols; i += 8) {
+        int16x8_t ra = vld1q_s16(x + 2 * i), rb = vld1q_s16(x + 2 * i + 8);
+        uint16x8_t l0 = vreinterpretq_u16_s8(vqmovn_high_s16(vqmovn_s16(vqrdmulhq_n_s16(ra, w)),
+                                                             vqrdmulhq_n_s16(rb, w)));
         int8_t *o = p_dst + (size_t)i * q;
         if (nl == 0) {
-            vst1_s8(o, l[0]);
-        } else if (nl == 1) {
-            uint16x4x2_t v = {{vreinterpret_u16_s8(l[0]), vreinterpret_u16_s8(l[1])}};
-            vst2_u16((uint16_t *)o, v);
-        } else if (nl == 2) {
-            uint16x4x3_t v = {{vreinterpret_u16_s8(l[0]), vreinterpret_u16_s8(l[1]), vreinterpret_u16_s8(l[2])}};
-            vst3_u16((uint16_t *)o, v);
-        } else {
-            uint16x4x4_t v = {{vreinterpret_u16_s8(l[0]), vreinterpret_u16_s8(l[1]),
-                               vreinterpret_u16_s8(l[2]), vreinterpret_u16_s8(l[3])}};
-            vst4_u16((uint16_t *)o, v);
+            vst1q_u16((uint16_t *)o, l0);
+            continue;
         }
+        ra = vabaq_s16(t1, ra, z);
+        rb = vabaq_s16(t1, rb, z);
+        uint16x8_t l1 = vreinterpretq_u16_s8(vqmovn_high_s16(vqmovn_s16(vqrdmulhq_n_s16(ra, nw)),
+                                                             vqrdmulhq_n_s16(rb, nw)));
+        if (nl == 1) {
+            vst2q_u16((uint16_t *)o, (uint16x8x2_t){{l0, l1}});
+            continue;
+        }
+        ra = vabaq_s16(t2, ra, z);
+        rb = vabaq_s16(t2, rb, z);
+        uint16x8_t l2 = vreinterpretq_u16_s8(vqmovn_high_s16(vqmovn_s16(vqrdmulhq_n_s16(ra, nw)),
+                                                             vqrdmulhq_n_s16(rb, nw)));
+        if (nl == 2) {
+            vst3q_u16((uint16_t *)o, (uint16x8x3_t){{l0, l1, l2}});
+            continue;
+        }
+        ra = vabaq_s16(t3, ra, z);
+        rb = vabaq_s16(t3, rb, z);
+        uint16x8_t l3 = vreinterpretq_u16_s8(vqmovn_high_s16(vqmovn_s16(vqrdmulhq_n_s16(ra, nw)),
+                                                             vqrdmulhq_n_s16(rb, nw)));
+        vst4q_u16((uint16_t *)o, (uint16x8x4_t){{l0, l1, l2, l3}});
     }
 #endif
     for (; i < n_symbols; i++) {
