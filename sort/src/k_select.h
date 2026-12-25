@@ -15,34 +15,9 @@ DSP_INLINE void merge44(V4 x, V4 y, V4 *lo, V4 *hi)
 }
 #endif
 
-static void K(merge32)(const int32_t *a, size_t na, const int32_t *b, size_t nb, int32_t *out)
+static void merge3_tail(const int32_t *c, size_t nc, const int32_t *a, const int32_t *ae,
+                        const int32_t *b, const int32_t *be, int32_t *out)
 {
-    const int32_t *ae = a + na, *be = b + nb;
-    int32_t c[4];
-    size_t nc = 0;
-#if KNEON
-    if (na >= 4 && nb >= 4) {
-        V4 va = vld1q_s32(a), vb = vld1q_s32(b), lo, hi;
-        a += 4;
-        b += 4;
-        for (;;) {
-            merge44(va, vb, &lo, &hi);
-            vst1q_s32(out, lo);
-            out += 4;
-            vb = hi;
-            if (a + 4 > ae || b + 4 > be)
-                break;
-            int ta = *a <= *b;
-            const int32_t *src = ta ? a : b;
-            va = vld1q_s32(src);
-            a += ta ? 4 : 0;
-            b += ta ? 0 : 4;
-        }
-        vst1q_s32(c, vb);
-        nc = 4;
-    }
-#endif
-    /* three-way scalar tail: c[0..nc-1], a, b (key-only: ties are equal) */
     size_t ic = 0;
     while (ic < nc || a < ae || b < be) {
         int32_t best = INT32_MAX;
@@ -55,6 +30,65 @@ static void K(merge32)(const int32_t *a, size_t na, const int32_t *b, size_t nb,
         a += w == 1;
         b += w == 2;
     }
+}
+
+/* Key-only merge (equal keys are identical, so order among them is moot).
+ * NEON: two bitonic 4+4 merges run at once, one from the heads (emitting
+ * the smallest 4) and one from the tails (emitting the largest 4): each
+ * step's network depends on the previous step's carried vector, so two
+ * independent chains halve the latency-bound time on an in-order core.
+ * Each side reads a vector only while 4 unread keys remain between the
+ * two cursors; the rest (two carried vectors and the unread middles) is
+ * merged by a scalar tail. */
+static void K(merge32)(const int32_t *a, size_t na, const int32_t *b, size_t nb, int32_t *out)
+{
+    const int32_t *ae = a + na, *be = b + nb;
+#if KNEON
+    if (na >= 8 && nb >= 8) {
+        int32_t *oe = out + na + nb;
+        const int32_t *const a0 = a, *const b0 = b, *const aE = ae, *const bE = be;
+        V4 fa = vld1q_s32(a), fb = vld1q_s32(b), ba = vld1q_s32(ae - 4), bb = vld1q_s32(be - 4);
+        a += 4; b += 4; ae -= 4; be -= 4;
+        V4 lo, hi, blo, bhi;
+        for (;;) {
+            merge44(fa, fb, &lo, &hi);
+            merge44(ba, bb, &blo, &bhi);
+            vst1q_s32(out, lo);
+            out += 4;
+            vst1q_s32(oe - 4, bhi);
+            oe -= 4;
+            fb = hi;
+            bb = blo;
+            /* front: next vector from the side with the smaller head,
+             * judged on the whole input (keys the back merge took count:
+             * if the needed side has no 4 unread keys left, stop) */
+            int ta = a < aE && (b >= bE || *a <= *b);
+            const int32_t *fs = ta ? a : b;
+            const int32_t *fl = ta ? ae : be;
+            /* back: from the side with the larger tail */
+            int tba = ae > a0 && (be <= b0 || ae[-1] > be[-1]);
+            const int32_t *bs = tba ? ae : be;
+            const int32_t *bl = tba ? a : b;
+            if (fs + 4 > fl || bs - 4 < bl)
+                break;
+            if (ta == tba && (ta ? ae - a : be - b) < 8)
+                break;                       /* both would read the same last keys */
+            fa = vld1q_s32(fs);
+            ba = vld1q_s32(bs - 4);
+            if (ta) a += 4; else b += 4;
+            if (tba) ae -= 4; else be -= 4;
+        }
+        int32_t c[8];
+        vst1q_s32(c, fb);
+        vst1q_s32(c + 4, bb);
+        /* fb and bb are each sorted; merge them into c (8 keys) */
+        int32_t m[8];
+        merge3_tail(c, 4, c + 4, c + 8, c + 8, c + 8, m);
+        merge3_tail(m, 8, a, ae, b, be, out);
+        return;
+    }
+#endif
+    merge3_tail(NULL, 0, a, ae, b, be, out);
 }
 
 /* ---- SCL L-best ---- */

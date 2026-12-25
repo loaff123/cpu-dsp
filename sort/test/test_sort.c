@@ -415,9 +415,14 @@ static void merge_test(size_t na, size_t nb)
 {
     int32_t *a = malloc((na + 1) * 4), *b = malloc((nb + 1) * 4), *o = malloc((na + nb + 1) * 4), *r = malloc((na + nb + 1) * 4);
     int64_t *a6 = malloc((na + 1) * 8), *b6 = malloc((nb + 1) * 8), *o6 = malloc((na + nb + 1) * 8);
-    int mod = (int)(rnd() % 3);
-    for (size_t i = 0; i < na; i++) a[i] = mod ? (int32_t)(rnd() % (mod == 1 ? 10 : 100000)) : (int32_t)rnd();
-    for (size_t i = 0; i < nb; i++) b[i] = mod ? (int32_t)(rnd() % (mod == 1 ? 10 : 100000)) : (int32_t)rnd();
+    int mod = (int)(rnd() % 5);
+    int64_t off = (int64_t)(rnd() % (na + nb + 1));
+    for (size_t i = 0; i < na; i++)
+        a[i] = mod == 3 ? (int32_t)i : mod == 4 ? (int32_t)(i < na / 2 ? i : 1000000 + i)
+             : mod ? (int32_t)(rnd() % (mod == 1 ? 10 : 100000)) : (int32_t)rnd();
+    for (size_t i = 0; i < nb; i++)   /* 3: overlapping ranges; 4: b between a's halves */
+        b[i] = mod == 3 ? (int32_t)(off + (int64_t)i) : mod == 4 ? (int32_t)(500000 + i)
+             : mod ? (int32_t)(rnd() % (mod == 1 ? 10 : 100000)) : (int32_t)rnd();
     qsort(a, na, 4, c_i32);
     qsort(b, nb, 4, c_i32);
     memcpy(r, a, na * 4);
@@ -648,7 +653,7 @@ static void run_all(void)
             nth_test(100000, d);
     }
     lbest_test();
-    for (int i = 0; i < 300; i++)
+    for (int i = 0; i < 2000; i++)
         merge_test(rnd() % (i < 200 ? 40 : 3000), rnd() % (i < 200 ? 40 : 3000));
     for (size_t n = 0; n < 400; n++)
         search_test(n);
