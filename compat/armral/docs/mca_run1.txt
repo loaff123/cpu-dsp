@@ -1,3 +1,4 @@
+CRC          crc_compute CRC24A 8448 bits                  1.09 |       733/928       1.27x |       348/320       0.92x |       237/238       1.00x
 family       case                                         insns c/A | A55 cyc cpu-dsp/ArmRAL | A78 cyc cpu-dsp/ArmRAL |  N1 cyc cpu-dsp/ArmRAL
 LDPC         ldpc_encode_block BG1 Z=384                   0.16 |     14101/136487    9.68x |      7437/51523     6.93x |      4456/29615     6.65x
 LDPC         ldpc_rate_matching E=25344 QPSK               0.14 |    162720/872026    5.36x |     60013/825783    13.76x |     31323/516790    16.50x
