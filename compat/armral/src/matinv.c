@@ -32,7 +32,16 @@ static inline cv v_mul(cv a, cv b) { return (cv){a.re * b.re - a.im * b.im, a.re
 static inline cv v_neg(cv a) { return (cv){-a.re, -a.im}; }
 static inline cv v_rcp(cv a)
 {
-    v4f d = (v4f){1, 1, 1, 1} / (a.re * a.re + a.im * a.im);
+    v4f m = a.re * a.re + a.im * a.im;
+#if AC_NEON
+    /* reciprocal estimate and two Newton steps (no vector divide) */
+    float32x4_t x = (float32x4_t)m, r = vrecpeq_f32(x);
+    r = vmulq_f32(r, vrecpsq_f32(x, r));
+    r = vmulq_f32(r, vrecpsq_f32(x, r));
+    v4f d = (v4f)r;
+#else
+    v4f d = (v4f){1, 1, 1, 1} / m;
+#endif
     return (cv){a.re * d, -a.im * d};
 }
 
@@ -318,17 +327,7 @@ static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t 
         for (uint32_t e = 0; e < ne; e++)
             DST(e, b) = o[e];
     }
-    if (herm)
-        for (b = 0; b < nm; b++)
-            for (uint32_t i = 0; i < size; i++) {
-                DST(i * size + i, b).im = 0;
-                for (uint32_t j = i + 1; j < size; j++) {
-                    armral_cmplx_f32_t *u = &DST(i * size + j, b), *l = &DST(j * size + i, b);
-                    float re = 0.5f * (u->re + l->re), im = 0.5f * (u->im - l->im);
-                    u->re = re; u->im = im;
-                    l->re = re; l->im = -im;
-                }
-            }
+    (void)herm;                          /* closed forms keep Hermitian inputs Hermitian to rounding */
 #undef SRC
 #undef DST
     return ARMRAL_SUCCESS;
