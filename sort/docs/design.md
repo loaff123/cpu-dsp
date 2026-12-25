@@ -197,7 +197,12 @@ and `neoverse-n1` as straight-line code (all chunks for short runs; for
 long runs every s-th chunk, extrapolated). `tools/trace_filter.c`
 simulates a gshare predictor (16-bit history, 64K 2-bit counters) over
 the conditional branches; mispredictions are added at 8 (A55) and 11
-(A78/N1) cycles. Caches are not modelled (data in L1), which flatters
+(A78/N1) cycles. The A55 is estimated twice: by llvm-mca's cortex-a55
+model and by `a55sched.HwMachine` (`tools/hw_a55.py`), the issue rules
+measured on Cortex-A55 silicon (see the repository's docs/design.md: no
+in-order write-back, LDR Q holds the load pipe two cycles with no ASIMD
+issue, STR Q never pairs with an ASIMD op), with llvm-mca's latencies
+where a55sched has none and accesses assumed aligned. Caches are not modelled (data in L1), which flatters
 large inputs and especially the radix sorts' scatter. The A78 numbers in
 the tables use the Neoverse N1 model (see above); the raw cortex-a78
 (A57 model) numbers are in the JSON results.
