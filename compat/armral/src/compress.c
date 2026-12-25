@@ -191,6 +191,37 @@ BFP(14)
  * 14 bit (m s + r) >> 5. ---- */
 static inline int16_t qabs16(int16_t v) { return v == -32768 ? 32767 : (int16_t)(v < 0 ? -v : v); }
 
+/* m = (x inv + r) >> sh with r rounding negative values toward zero,
+ * 16-bit wrapping product; 8 bit saturates */
+static void bs_mantissas(const int16_t *v, int inv, int w, int16_t *m)
+{
+#if AC_NEON
+    for (int q = 0; q < 3; q++) {
+        int16x8_t x = vld1q_s16(v + 8 * q);
+        uint16x8_t prod = vreinterpretq_u16_s16(vmulq_n_s16(x, (int16_t)inv));
+        uint16x8_t sg = vreinterpretq_u16_s16(vshrq_n_s16(x, 15));
+        int16x8_t t;
+        if (w == 8)
+            t = vmovl_s8(vqmovn_s16(vshrq_n_s16(vreinterpretq_s16_u16(vsraq_n_u16(prod, sg, 8)), 8)));
+        else if (w == 9)
+            t = vshrq_n_s16(vreinterpretq_s16_u16(vsraq_n_u16(prod, sg, 9)), 7);
+        else
+            t = vshrq_n_s16(vreinterpretq_s16_u16(vsraq_n_u16(prod, sg, 14)), 2);
+        vst1q_s16(m + 8 * q, t);
+    }
+#else
+    const int sh = w == 8 ? 8 : w == 9 ? 7 : 2;
+    for (int k = 0; k < 24; k++) {
+        uint16_t prod = (uint16_t)((int32_t)v[k] * inv);
+        uint16_t r = v[k] < 0 ? (uint16_t)(0xffffu >> (16 - sh)) : 0;
+        int x = (int16_t)(uint16_t)(prod + r) >> sh;
+        if (w == 8)
+            x = x > 127 ? 127 : x < -128 ? -128 : x;
+        m[k] = (int16_t)x;
+    }
+#endif
+}
+
 static void bs_compress(uint32_t n_prb, const armral_cmplx_int16_t *src, int8_t *dst, uint32_t stride,
                         int w, const armral_cmplx_int16_t *scale)
 {
@@ -200,10 +231,15 @@ static void bs_compress(uint32_t n_prb, const armral_cmplx_int16_t *src, int8_t 
         if (scale)
             for (int k = 0; k < 12; k++)
                 scale_comb(&v[2 * k], &v[2 * k + 1], scale);
+#if AC_NEON
+        mx = vmaxvq_s16(vmaxq_s16(vqabsq_s16(vld1q_s16(v)),
+                                  vmaxq_s16(vqabsq_s16(vld1q_s16(v + 8)), vqabsq_s16(vld1q_s16(v + 16)))));
+#else
         for (int k = 0; k < 24; k++) {
             int16_t a = qabs16(v[k]);
             mx = a > mx ? a : mx;
         }
+#endif
         int sf;
         if (w == 8) {
             sf = (255 + mx) >> 8;
@@ -215,18 +251,10 @@ static void bs_compress(uint32_t n_prb, const armral_cmplx_int16_t *src, int8_t 
         }
         int e = sf ? sf : 1;
         dst[0] = (int8_t)e;
-        const int num = w == 8 ? 128 : w == 9 ? 64 : 2, sh = w == 8 ? 8 : w == 9 ? 7 : 2;
+        const int num = w == 8 ? 128 : w == 9 ? 64 : 2;
         const int inv = num / e;
         int16_t m[24];
-        for (int k = 0; k < 24; k++) {
-            uint16_t prod = (uint16_t)((int32_t)v[k] * inv);
-            uint16_t r = v[k] < 0 ? (uint16_t)(0xffffu >> (16 - sh)) : 0;
-            int16_t t = (int16_t)(uint16_t)(prod + r);
-            int x = t >> sh;
-            if (w == 8)
-                x = x > 127 ? 127 : x < -128 ? -128 : x;
-            m[k] = (int16_t)x;
-        }
+        bs_mantissas(v, inv, w, m);
         uint8_t *o = (uint8_t *)dst + 1;
         if (w == 8) {
             for (int k = 0; k < 24; k++)
