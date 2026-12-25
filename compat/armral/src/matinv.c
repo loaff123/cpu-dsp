@@ -75,6 +75,8 @@ static inline cv v_rcp(cv a)
 #undef neg
 #undef rcp
 
+static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst);
+
 /* n = 8 or 16: Schur complement of the leading block, recursively down to
  * the 4x4 closed form, with the NEON GEMM for the block products.
  * a and o have row stride n; o may not alias a. */
@@ -89,10 +91,7 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
         memcpy(S + i * h, a + (i + h) * n + h, sizeof(armral_cmplx_f32_t) * h);
     }
     if (h == 4) {
-        cf pa[16], po[16];
-        memcpy(pa, P, sizeof pa);
-        s_inv4(pa, po);
-        memcpy(Pi, po, sizeof po);
+        inverse1(4, P, Pi);
     } else {
         schur_inverse(h, P, Pi);
     }
@@ -104,10 +103,7 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
         S[i].im -= T[i].im;
     }
     if (h == 4) {
-        cf sa[16], so[16];
-        memcpy(sa, S, sizeof sa);
-        s_inv4(sa, so);
-        memcpy(Si, so, sizeof so);
+        inverse1(4, S, Si);
     } else {
         schur_inverse(h, S, Si);
     }
@@ -124,11 +120,83 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
         }
 }
 
+#if AC_NEON
+/* 4x4 by Gauss-Jordan with partial pivoting on [A | I], rows of 8 complex
+ * values held as re / im planes of two float32x4 each. */
+static void neon_inv4(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+{
+    float R[4][8], I[4][8];
+    for (int r = 0; r < 4; r++) {
+        float32x4x2_t v = vld2q_f32((const float *)(a + 4 * r));
+        vst1q_f32(R[r], v.val[0]);
+        vst1q_f32(I[r], v.val[1]);
+        float32x4_t e = vdupq_n_f32(0);
+        vst1q_f32(R[r] + 4, e);
+        vst1q_f32(I[r] + 4, e);
+        R[r][4 + r] = 1;
+    }
+    int perm[4] = {0, 1, 2, 3};
+    for (int c = 0; c < 4; c++) {
+        int p = c;
+        float best = R[perm[c]][c] * R[perm[c]][c] + I[perm[c]][c] * I[perm[c]][c];
+        for (int r = c + 1; r < 4; r++) {
+            float v = R[perm[r]][c] * R[perm[r]][c] + I[perm[r]][c] * I[perm[r]][c];
+            if (v > best) {
+                best = v;
+                p = r;
+            }
+        }
+        int t = perm[c];
+        perm[c] = perm[p];
+        perm[p] = t;
+        const int pc = perm[c];
+        /* pivot row times 1 / pivot */
+        float d = 1.0f / best, pr = R[pc][c] * d, pi = -I[pc][c] * d;
+        for (int h = 0; h < 8; h += 4) {
+            float32x4_t xr = vld1q_f32(R[pc] + h), xi = vld1q_f32(I[pc] + h);
+            vst1q_f32(R[pc] + h, vfmsq_n_f32(vmulq_n_f32(xr, pr), xi, pi));
+            vst1q_f32(I[pc] + h, vfmaq_n_f32(vmulq_n_f32(xi, pr), xr, pi));
+        }
+        for (int q = 0; q < 4; q++) {
+            if (q == c)
+                continue;
+            const int r = perm[q];
+            float fr = R[r][c], fi = I[r][c];
+            for (int h = 0; h < 8; h += 4) {
+                float32x4_t yr = vld1q_f32(R[pc] + h), yi = vld1q_f32(I[pc] + h);
+                float32x4_t xr = vld1q_f32(R[r] + h), xi = vld1q_f32(I[r] + h);
+                xr = vfmaq_n_f32(vfmsq_n_f32(xr, yr, fr), yi, fi);
+                xi = vfmsq_n_f32(vfmsq_n_f32(xi, yi, fr), yr, fi);
+                vst1q_f32(R[r] + h, xr);
+                vst1q_f32(I[r] + h, xi);
+            }
+        }
+    }
+    for (int q = 0; q < 4; q++) {
+        float32x4x2_t v = {{vld1q_f32(R[perm[q]] + 4), vld1q_f32(I[perm[q]] + 4)}};
+        vst2q_f32((float *)(o + 4 * q), v);
+    }
+}
+#endif
+
 static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst)
 {
     cf a[16], o[16];
     switch (size) {
-    case 2: case 3: case 4:
+#if AC_NEON
+    case 4:
+        if (src == dst) {
+            armral_cmplx_f32_t t[16];
+            memcpy(t, src, sizeof t);
+            neon_inv4(t, dst);
+        } else {
+            neon_inv4(src, dst);
+        }
+        return ARMRAL_SUCCESS;
+#else
+    case 4:
+#endif
+    case 2: case 3:
         for (uint32_t i = 0; i < size * size; i++)
             a[i] = (cf){src[i].re, src[i].im};
         if (size == 2) s_inv2(a, o);
