@@ -71,6 +71,12 @@ void *ac_scratch(int slot, size_t n);
 void ac_dot_i16_sat(uint32_t n, const armral_cmplx_int16_t *a, const armral_cmplx_int16_t *b,
                     armral_cmplx_int16_t *c);
 
+/* C[i][j] = sum_t a(i,t) B[t][j], a(i,t) = A[i ai + t at] (conjugated if
+ * conj); B row stride ldb, C row stride ldc. NEON 2 x 8 tiles. */
+void ac_gemm_f32(uint32_t m, uint32_t n, uint32_t k, const armral_cmplx_f32_t *A, uint32_t ai,
+                 uint32_t at, int conj, const armral_cmplx_f32_t *B, uint32_t ldb,
+                 armral_cmplx_f32_t *C, uint32_t ldc);
+
 /* ---- CRC ---- */
 int ac_crc_len(armral_crc_type t);
 uint32_t ac_crc_bits(armral_crc_type t, const uint8_t *packed, uint32_t nbits);

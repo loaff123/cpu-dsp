@@ -18,7 +18,7 @@ static inline int32_t qdm(int16_t a, int16_t b) { return ac_sat32(2 * (int64_t)a
 /* ---- generic float32 kernel: C[i][j] = sum_t a(i,t) B[t][j] ----
  * a(i,t) = A[i * ai + t * at], conjugated if conj. B is k x n row-major
  * with row stride ldb, C row stride ldc. */
-static void gemm_f32(uint32_t m, uint32_t n, uint32_t k, const armral_cmplx_f32_t *A, uint32_t ai,
+void ac_gemm_f32(uint32_t m, uint32_t n, uint32_t k, const armral_cmplx_f32_t *A, uint32_t ai,
                      uint32_t at, int conj, const armral_cmplx_f32_t *B, uint32_t ldb,
                      armral_cmplx_f32_t *C, uint32_t ldc)
 {
@@ -104,7 +104,7 @@ armral_status armral_cmplx_matmul_f32(uint16_t m, uint16_t n, uint16_t k,
                                       const armral_cmplx_f32_t *p_src_a,
                                       const armral_cmplx_f32_t *p_src_b, armral_cmplx_f32_t *p_dst)
 {
-    gemm_f32(m, n, k, p_src_a, k, 1, 0, p_src_b, n, p_dst, n);
+    ac_gemm_f32(m, n, k, p_src_a, k, 1, 0, p_src_b, n, p_dst, n);
     return ARMRAL_SUCCESS;
 }
 
@@ -113,7 +113,7 @@ armral_status armral_cmplx_matmul_ahb_f32(uint16_t m, uint16_t n, uint16_t k,
                                           const armral_cmplx_f32_t *p_src_b,
                                           armral_cmplx_f32_t *p_dst)
 {
-    gemm_f32(m, n, k, p_src_a, 1, m, 1, p_src_b, n, p_dst, n);
+    ac_gemm_f32(m, n, k, p_src_a, 1, m, 1, p_src_b, n, p_dst, n);
     return ARMRAL_SUCCESS;
 }
 

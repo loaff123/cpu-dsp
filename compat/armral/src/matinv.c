@@ -4,7 +4,8 @@
  * Sizes 2, 3, 4: closed forms (adjugate; 4x4 by the Schur complement of
  * its leading 2x2 block). Batches run four matrices per step on 4-lane
  * vectors (GCC vector extensions: NEON on Arm, SSE on x86). Sizes 8, 16:
- * Gauss-Jordan elimination with partial pivoting. Sizes outside ArmRAL's
+ * Schur complements of the leading half, recursively down to 4x4, with
+ * the NEON GEMM for the block products (no pivoting, as ArmRAL). Sizes outside ArmRAL's
  * set return ARMRAL_ARGUMENT_ERROR, as ArmRAL does. */
 #include <math.h>
 #include <stdlib.h>
@@ -74,55 +75,52 @@ static inline cv v_rcp(cv a)
 #undef neg
 #undef rcp
 
-/* Gauss-Jordan with partial pivoting on [A | I], n <= 16. */
-static void gj_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+/* n = 8 or 16: Schur complement of the leading block, recursively down to
+ * the 4x4 closed form, with the NEON GEMM for the block products.
+ * a and o have row stride n; o may not alias a. */
+static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
 {
-    cf m[16][32];
-    const uint32_t w = 2 * n;
-    for (uint32_t i = 0; i < n; i++)
-        for (uint32_t j = 0; j < w; j++)
-            m[i][j] = j < n ? (cf){a[i * n + j].re, a[i * n + j].im}
-                            : (cf){j - n == i ? 1.0f : 0.0f, 0.0f};
-    for (uint32_t c = 0; c < n; c++) {
-        uint32_t p = c;
-        float best = -1;
-        for (uint32_t i = c; i < n; i++) {
-            float v = m[i][c].re * m[i][c].re + m[i][c].im * m[i][c].im;
-            if (v > best) {
-                best = v;
-                p = i;
-            }
-        }
-        if (p != c)
-            for (uint32_t j = 0; j < w; j++) {
-                cf t = m[c][j];
-                m[c][j] = m[p][j];
-                m[p][j] = t;
-            }
-        cf r = c_rcp(m[c][c]);
-        for (uint32_t j = c; j < w; j++)
-            m[c][j] = c_mul(m[c][j], r);
-        for (uint32_t i = 0; i < n; i++) {
-            if (i == c)
-                continue;
-            cf f = m[i][c];
-            uint32_t j = c;
-#if AC_NEON
-            for (; j + 4 <= w; j += 4) {
-                float32x4x2_t x = vld2q_f32(&m[i][j].re), y = vld2q_f32(&m[c][j].re);
-                x.val[0] = vfmaq_n_f32(vfmsq_n_f32(x.val[0], y.val[0], f.re), y.val[1], f.im);
-                x.val[1] = vfmsq_n_f32(vfmsq_n_f32(x.val[1], y.val[1], f.re), y.val[0], f.im);
-                vst2q_f32(&m[i][j].re, x);
-            }
-#endif
-            for (; j < w; j++)
-                m[i][j] = c_sub(m[i][j], c_mul(f, m[c][j]));
-        }
+    const uint32_t h = n / 2;
+    armral_cmplx_f32_t P[64], Q[64], R[64], S[64], Pi[64], X[64], Y[64], T[64], Si[64];
+    for (uint32_t i = 0; i < h; i++) {
+        memcpy(P + i * h, a + i * n, sizeof(armral_cmplx_f32_t) * h);
+        memcpy(Q + i * h, a + i * n + h, sizeof(armral_cmplx_f32_t) * h);
+        memcpy(R + i * h, a + (i + h) * n, sizeof(armral_cmplx_f32_t) * h);
+        memcpy(S + i * h, a + (i + h) * n + h, sizeof(armral_cmplx_f32_t) * h);
     }
-    for (uint32_t i = 0; i < n; i++)
-        for (uint32_t j = 0; j < n; j++) {
-            o[i * n + j].re = m[i][n + j].re;
-            o[i * n + j].im = m[i][n + j].im;
+    if (h == 4) {
+        cf pa[16], po[16];
+        memcpy(pa, P, sizeof pa);
+        s_inv4(pa, po);
+        memcpy(Pi, po, sizeof po);
+    } else {
+        schur_inverse(h, P, Pi);
+    }
+    ac_gemm_f32(h, h, h, R, h, 1, 0, Pi, h, X, h);         /* X = R P^-1 */
+    ac_gemm_f32(h, h, h, Pi, h, 1, 0, Q, h, Y, h);         /* Y = P^-1 Q */
+    ac_gemm_f32(h, h, h, X, h, 1, 0, Q, h, T, h);          /* X Q */
+    for (uint32_t i = 0; i < h * h; i++) {
+        S[i].re -= T[i].re;
+        S[i].im -= T[i].im;
+    }
+    if (h == 4) {
+        cf sa[16], so[16];
+        memcpy(sa, S, sizeof sa);
+        s_inv4(sa, so);
+        memcpy(Si, so, sizeof so);
+    } else {
+        schur_inverse(h, S, Si);
+    }
+    ac_gemm_f32(h, h, h, Y, h, 1, 0, Si, h, T, h);         /* Y Si = -C12 */
+    ac_gemm_f32(h, h, h, Si, h, 1, 0, X, h, Q, h);         /* Si X = -C21 */
+    ac_gemm_f32(h, h, h, T, h, 1, 0, X, h, P, h);          /* Y Si X */
+    for (uint32_t i = 0; i < h; i++)
+        for (uint32_t j = 0; j < h; j++) {
+            armral_cmplx_f32_t c11 = {Pi[i * h + j].re + P[i * h + j].re, Pi[i * h + j].im + P[i * h + j].im};
+            o[i * n + j] = c11;
+            o[i * n + h + j] = (armral_cmplx_f32_t){-T[i * h + j].re, -T[i * h + j].im};
+            o[(i + h) * n + j] = (armral_cmplx_f32_t){-Q[i * h + j].re, -Q[i * h + j].im};
+            o[(i + h) * n + h + j] = Si[i * h + j];
         }
 }
 
@@ -141,9 +139,16 @@ static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armr
             dst[i].im = o[i].im;
         }
         return ARMRAL_SUCCESS;
-    case 8: case 16:
-        gj_inverse(size, src, dst);
+    case 8: case 16: {
+        if (src == dst) {
+            armral_cmplx_f32_t t[256];
+            memcpy(t, src, sizeof(armral_cmplx_f32_t) * size * size);
+            schur_inverse(size, t, dst);
+        } else {
+            schur_inverse(size, src, dst);
+        }
         return ARMRAL_SUCCESS;
+    }
     }
     return ARMRAL_ARGUMENT_ERROR;
 }
@@ -208,6 +213,15 @@ static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t 
     uint32_t b = 0;
     for (; b + 4 <= nm; b += 4) {
         cv a[16], o[16];
+#if AC_NEON
+        if (!ps)
+            for (uint32_t e = 0; e < ne; e++) {
+                float32x4x2_t v = vld2q_f32((const float *)(src + (size_t)e * nm + b));
+                a[e].re = (v4f)v.val[0];
+                a[e].im = (v4f)v.val[1];
+            }
+        else
+#endif
         for (uint32_t e = 0; e < ne; e++)
             for (int l = 0; l < 4; l++) {
                 a[e].re[l] = SRC(e, b + l).re;
@@ -216,6 +230,12 @@ static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t 
         if (size == 2) v_inv2(a, o);
         else if (size == 3) v_inv3(a, o);
         else v_inv4(a, o);
+#if AC_NEON
+        if (!pd)
+            for (uint32_t e = 0; e < ne; e++)
+                vst2q_f32((float *)(dst + (size_t)e * nm + b), (float32x4x2_t){{(float32x4_t)o[e].re, (float32x4_t)o[e].im}});
+        else
+#endif
         for (uint32_t e = 0; e < ne; e++)
             for (int l = 0; l < 4; l++) {
                 DST(e, b + l).re = o[e].re[l];
