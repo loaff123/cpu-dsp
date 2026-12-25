@@ -38,8 +38,8 @@ armral_status armral_polar_frozen_mask(uint32_t n, uint32_t e, uint32_t k, uint3
     mask_next++;
 known:;
     int ln = log2n(n);
-    if (ln < 0 || !frozen || !((n_pc == 0 && n_pc_wm == 0) || (n_pc == 3 && n_pc_wm <= 1)) ||
-        k + n_pc > n || k + n_pc > e || k == 0)
+    /* like ArmRAL, only n and the parity-bit combination are checked */
+    if (ln < 0 || !frozen || !((n_pc == 0 && n_pc_wm == 0) || (n_pc == 3 && n_pc_wm <= 1)))
         return ARMRAL_ARGUMENT_ERROR;
     const uint32_t N = n, B = N / 32;
     uint8_t ftmp[1024] = {0};
@@ -62,15 +62,13 @@ known:;
     for (int i = (int)N - 1; i >= 0 && ni < k + n_pc; i--)
         if (!ftmp[qn[i]])
             info[ni++] = qn[i];          /* most reliable first */
-    if (ni < k + n_pc)
-        return ARMRAL_ARGUMENT_ERROR;
     for (uint32_t i = 0; i < ni; i++)
         frozen[info[i]] = ARMRAL_POLAR_INFO_BIT;
-    for (uint32_t i = 0; i < n_pc - n_pc_wm; i++)
+    for (uint32_t i = 0; i < n_pc - n_pc_wm && i < ni; i++)
         frozen[info[ni - 1 - i]] = ARMRAL_POLAR_PARITY_BIT;
-    if (n_pc_wm) {                       /* minimum row weight among the K most reliable */
+    if (n_pc_wm && ni > n_pc) {          /* minimum row weight among the K most reliable */
         int best = 0;
-        for (uint32_t i = 1; i < k; i++)
+        for (uint32_t i = 1; i < k && i < ni - n_pc; i++)
             if (popc(info[i]) < popc(info[best]))
                 best = (int)i;
         frozen[info[best]] = ARMRAL_POLAR_PARITY_BIT;
