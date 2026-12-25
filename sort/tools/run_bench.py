@@ -2,7 +2,7 @@
 """Runs mca_trace.py over a list of cases and appends JSON lines.
 
   run_bench.py out.jsonl case...
-case: label:binary:variant:op:n[:reps[:dist[:ENV=V,...]]]   (variant a55|a78|-)
+case: [group/]label:binary:variant:op:n[:reps[:dist[:ENV=V,...]]]   (variant a55|a78|-)
 Per-call numbers are the region totals divided by reps.
 """
 import json, os, subprocess, sys
@@ -31,7 +31,12 @@ def main():
         except Exception:
             sys.stderr.write('failed %s: %s\n' % (case, r.stderr[-500:]))
             continue
+        group = None
+        if '/' in label:
+            group, label = label.split('/', 1)
         d.update(label=label, variant=var, op=op, n=int(n), reps=int(reps), dist=dist)
+        if group:
+            d['group'] = group
         for k in ('instructions', 'mispredicts', 'cortex-a55', 'cortex-a55+bp', 'cortex-a78', 'cortex-a78+bp', 'neoverse-n1', 'neoverse-n1+bp'):
             d[k] = d[k] / int(reps)
         with open(out, 'a') as fo:

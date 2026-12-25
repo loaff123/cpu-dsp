@@ -27,6 +27,8 @@
 #define KNEON 0
 #endif
 
+#define RADIX32_MIN_OOO 1024   /* N1 model: radix 18.4k vs quicksort 20.1k cycles at 1024 */
+#define RADIX64_MIN_OOO 1024   /* N1: radix 84k vs quicksort 99k at 2048 */
 #include "k_sort32.h"
 #include "k_sort64.h"
 #include "k_select.h"
@@ -34,11 +36,19 @@
 
 const struct dsp_kern K(dsp_kern) = {
 #if KVAR == 1
+    /* Cortex-A55 (llvm-mca): radix costs ~92 cycles per int32 key at any
+     * n, the vector quicksort 54 at 4K, 69 at 64K, 84 at 1M */
     .name = "a55",
+    .radix32_min = (size_t)1 << 22,
+    .radix64_min = (size_t)1 << 18,
 #elif KVAR == 2
     .name = "a78",
+    .radix32_min = RADIX32_MIN_OOO,
+    .radix64_min = RADIX64_MIN_OOO,
 #else
     .name = "scalar",
+    .radix32_min = 1024,
+    .radix64_min = 2048,
 #endif
     .sort32 = K(sort32),
     .sort64 = K(sort64),

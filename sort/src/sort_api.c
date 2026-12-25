@@ -84,7 +84,8 @@ static void sort32(uint32_t *a, size_t n, int kind, unsigned flags, void *tmp)
     if (n < 2)
         return;
     int desc = flags & DSP_SORT_DESC;
-    if (n >= DSP_RADIX32_MIN) {
+    const struct dsp_kern *K = dsp_kern_get();
+    if (n >= K->radix32_min) {
         void *own, *t = dsp_tmp_get(tmp, n * 4, &own);
         if (t) {
             dsp_xform32u(a, n, kind, desc, 0, 1);
@@ -96,7 +97,7 @@ static void sort32(uint32_t *a, size_t n, int kind, unsigned flags, void *tmp)
     }
     if (kind || desc)
         dsp_xform32u(a, n, kind, desc, 0, 0);
-    dsp_kern_get()->sort32((int32_t *)a, n);
+    K->sort32((int32_t *)a, n);
     if (kind || desc)
         dsp_xform32u(a, n, kind, desc, 1, 0);
 }
@@ -106,7 +107,8 @@ static void sort64(uint64_t *a, size_t n, int kind, unsigned flags, void *tmp)
     if (n < 2)
         return;
     int desc = flags & DSP_SORT_DESC;
-    if (n >= DSP_RADIX64_MIN) {
+    const struct dsp_kern *K = dsp_kern_get();
+    if (n >= K->radix64_min) {
         void *own, *t = dsp_tmp_get(tmp, n * 8, &own);
         if (t) {
             dsp_xform64u(a, n, kind, desc, 0, 1);
@@ -118,7 +120,7 @@ static void sort64(uint64_t *a, size_t n, int kind, unsigned flags, void *tmp)
     }
     if (kind || desc)
         dsp_xform64u(a, n, kind, desc, 0, 0);
-    dsp_kern_get()->sort64((int64_t *)a, n);
+    K->sort64((int64_t *)a, n);
     if (kind || desc)
         dsp_xform64u(a, n, kind, desc, 1, 0);
 }

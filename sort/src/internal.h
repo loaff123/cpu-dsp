@@ -28,6 +28,9 @@
  * them with order-preserving bit transforms. */
 struct dsp_kern {
     const char *name;
+    /* sizes from which the key-only sorts use LSD radix (when scratch
+     * memory is available), chosen per variant by measurement */
+    size_t radix32_min, radix64_min;
     /* in-place sorts without scratch (networks + quicksort) */
     void (*sort32)(int32_t *a, size_t n);
     void (*sort64)(int64_t *a, size_t n);
@@ -89,9 +92,6 @@ void dsp_radix64_pairs64(uint64_t *k, uint64_t *v, size_t n, uint64_t *tk, uint6
 void dsp_radix16(uint16_t *a, size_t n, uint16_t *tmp);
 void dsp_count8(uint8_t *a, size_t n);                                    /* counting sort */
 
-/* Size thresholds (bytes of tmp etc.) */
-#define DSP_RADIX32_MIN 1024   /* int32 keys: radix sort from this n (if scratch) */
-#define DSP_RADIX64_MIN 2048
 
 /* ---- order-preserving key transforms (involutions) ----
  * f32 bits -> int32 with signed order equal to the total order; u32 ->
