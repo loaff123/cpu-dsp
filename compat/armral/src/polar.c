@@ -17,9 +17,26 @@ static int log2n(uint32_t n)
 
 static int popc(unsigned x) { return __builtin_popcount(x); }
 
+/* The last frozen-mask parameters of this thread: the decoder uses them to
+ * let cpu-fec cache the code construction and its decoding schedule
+ * (verified against the mask it is given, so any mask still works). */
+static __thread struct { uint32_t n, e, k, npc, wm; } mask_params[4];
+static __thread unsigned mask_next;
+
 armral_status armral_polar_frozen_mask(uint32_t n, uint32_t e, uint32_t k, uint32_t n_pc,
                                        uint32_t n_pc_wm, uint8_t *frozen)
 {
+    for (unsigned i = 0; i < 4; i++)
+        if (mask_params[i].n == n && mask_params[i].e == e && mask_params[i].k == k &&
+            mask_params[i].npc == n_pc && mask_params[i].wm == n_pc_wm)
+            goto known;
+    mask_params[mask_next & 3].n = n;
+    mask_params[mask_next & 3].e = e;
+    mask_params[mask_next & 3].k = k;
+    mask_params[mask_next & 3].npc = n_pc;
+    mask_params[mask_next & 3].wm = n_pc_wm;
+    mask_next++;
+known:;
     int ln = log2n(n);
     if (ln < 0 || !frozen || !((n_pc == 0 && n_pc_wm == 0) || (n_pc == 3 && n_pc_wm <= 1)) ||
         k + n_pc > n || k + n_pc > e || k == 0)
@@ -183,25 +200,49 @@ armral_status armral_polar_decode_block(uint32_t n, const uint8_t *frozen, uint3
     if (ln < 0 || !frozen || !p_llr_in || !p_u_seq_out || (l != 1 && l != 2 && l != 4 && l != 8))
         return ARMRAL_ARGUMENT_ERROR;
     struct nr5g_polar_dec *dec = ac_polar_dec((int)l);
-    struct nr5g_polar *p = ac_scratch(1, sizeof *p);
-    if (!dec || !p)
+    if (!dec)
         return ARMRAL_FAIL;
-    memset(p, 0, offsetof(struct nr5g_polar, kind));
-    int K = 0, npc = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        uint8_t f = frozen[i];
-        p->kind[i] = f == ARMRAL_POLAR_INFO_BIT ? 1 : f == ARMRAL_POLAR_PARITY_BIT ? 2 : 0;
-        K += f == ARMRAL_POLAR_INFO_BIT;
-        npc += f == ARMRAL_POLAR_PARITY_BIT;
+    /* a construction cpu-fec can cache (schedule reused between calls) */
+    const struct nr5g_polar *cached = NULL;
+    for (unsigned i = 0; i < 4 && !cached; i++) {
+        if (mask_params[i].n != n)
+            continue;
+        const struct nr5g_polar *c = nr5g_polar_dec_code(dec, (int)mask_params[i].k, (int)mask_params[i].e,
+                                                         ln, 0, 0, (int)mask_params[i].npc,
+                                                         (int)mask_params[i].wm);
+        if (!c || c->N != n)
+            continue;
+        uint32_t j = 0;
+        for (; j < n; j++) {
+            uint8_t f = frozen[j];
+            uint8_t kd = f == ARMRAL_POLAR_INFO_BIT ? 1 : f == ARMRAL_POLAR_PARITY_BIT ? 2 : 0;
+            if (c->kind[j] != kd)
+                break;
+        }
+        if (j == n)
+            cached = c;
     }
-    if (K == 0)
-        return ARMRAL_ARGUMENT_ERROR;
-    p->K = (uint16_t)K;
-    p->E = (uint16_t)n;
-    p->N = (uint16_t)n;
-    p->n = (uint8_t)ln;
-    p->nmax = 10;
-    p->n_pc = (uint8_t)npc;
+    struct nr5g_polar *p = cached ? (struct nr5g_polar *)cached : ac_scratch(1, sizeof *p);
+    if (!p)
+        return ARMRAL_FAIL;
+    if (!cached) {
+        memset(p, 0, offsetof(struct nr5g_polar, kind));
+        int K = 0, npc = 0;
+        for (uint32_t i = 0; i < n; i++) {
+            uint8_t f = frozen[i];
+            p->kind[i] = f == ARMRAL_POLAR_INFO_BIT ? 1 : f == ARMRAL_POLAR_PARITY_BIT ? 2 : 0;
+            K += f == ARMRAL_POLAR_INFO_BIT;
+            npc += f == ARMRAL_POLAR_PARITY_BIT;
+        }
+        if (K == 0)
+            return ARMRAL_ARGUMENT_ERROR;
+        p->K = (uint16_t)K;
+        p->E = (uint16_t)n;
+        p->N = (uint16_t)n;
+        p->n = (uint8_t)ln;
+        p->nmax = 10;
+        p->n_pc = (uint8_t)npc;
+    }
     int16_t llr[1024];
     for (uint32_t i = 0; i < n; i++)
         llr[i] = p_llr_in[i] == -128 ? -127 : p_llr_in[i];
@@ -210,7 +251,7 @@ armral_status armral_polar_decode_block(uint32_t n, const uint8_t *frozen, uint3
     uint8_t best[1024];
     nr5g_polar_decode(dec, p, llr, collect_fn, &x, best);
     if (x.got == 0) {
-        memcpy(cand[0], best, (size_t)K);
+        memcpy(cand[0], best, (size_t)p->K);
         x.got = 1;
     }
     /* Rebuild each candidate's u (frozen 0, PC bits from the register). */
