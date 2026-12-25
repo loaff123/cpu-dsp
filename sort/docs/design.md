@@ -70,7 +70,9 @@ store lands in already-read space even though the side for the next
 block is chosen before the current block's stores; an exhaustive
 adversarial check over all splits (tools in the commit history) shows 64
 parked keys suffice and 32 do not. Depth limit 2 log2 n + 4, then
-heapsort. Recursion on the smaller side.
+heapsort. Recursion on the smaller side. Leaves of up to 64 keys go to
+the network (measured against 32: 4096 keys, A55 222k vs 279k cycles, N1
+92k vs 111k).
 
 **Large n: LSD radix sort** with 8-bit digits (256 buckets: 16 KB of
 open cache lines, which an A55's 32 KB L1D holds), one read pass for all
