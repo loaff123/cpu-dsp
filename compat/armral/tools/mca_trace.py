@@ -15,12 +15,112 @@ Caches and branch prediction are not modelled.
 Prints one line per case: instructions and cycles for both libraries on
 cortex-a55, cortex-a78 and neoverse-n1. LLVM 21's cortex-a78 uses the
 Cortex-A57 scheduling model; neoverse-n1 is printed as a cross-check.
+A second Cortex-A55 estimate ("A55hw") runs the same A55 instruction
+stream through tools/a55sched.py's HwMachine, the issue rules measured on
+real A55 silicon (no in-order write-back; LDR Q / STR Q next to ASIMD),
+with instruction kinds and latencies from a coarse classifier below and
+all accesses assumed aligned.
 """
 import os
 import re
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'tools'))
+try:
+    import a55sched
+except ImportError:                      # older checkouts: no HwMachine
+    a55sched = None
+
+_Q = re.compile(r'\bv\d+\.(16b|8h|4s|2d)|\bq\d+\b')
+_VREG = re.compile(r'\b[vqdsbh](\d+)\b|\bv(\d+)\.')
+_XREG = re.compile(r'\b[xw](\d+|zr)\b|\bsp\b')
+
+
+_ACC = ('fmla', 'fmls', 'mla', 'mls', 'smlal', 'umlal', 'smlsl', 'umlsl', 'sqdmlal', 'sqdmlsl',
+        'sqrdmlah', 'sqrdmlsh', 'bsl', 'bit', 'bif', 'ins', 'ssra', 'usra', 'srsra', 'ursra', 'sadalp',
+        'uadalp', 'saba', 'uaba', 'sabal', 'uabal', 'sdot', 'udot', 'tbx', 'sli', 'sri', 'fcmla',
+        'sqshrn2', 'sqrshrn2', 'xtn2', 'sqxtn2', 'shrn2', 'rshrn2', 'uzp', 'movk')
+
+
+class _Op:
+    __slots__ = ('k', 'lat', 'blk')
+
+    def __init__(s, k, lat):
+        s.k, s.lat, s.blk = k, lat, 0
+
+    def kind(s):
+        return s.k
+
+
+def classify(text):
+    """(ops, sources, destinations) of one instruction for HwMachine."""
+    parts = text.strip().split(None, 1)
+    mn = parts[0]
+    ops = parts[1] if len(parts) > 1 else ''
+    regs = []
+    for m in re.finditer(r'\b([vqdsbhxw])(\d+)\b|\bsp\b|\b[xw]zr\b', ops):
+        if m.group(1) is None:
+            continue
+        c = m.group(1)
+        regs.append(('v' if c in 'vqdsbh' else 'x') + m.group(2))
+    q = bool(_Q.search(ops))
+    first, rest = (regs[:1], regs[1:])
+    if mn.startswith(_ACC):                  # destination is also read
+        rest = regs
+    if mn.startswith('ld'):
+        nq = len(re.findall(r'\bq\d+|\bv\d+\.(?:16b|8h|4s|2d)', ops.split('[')[0]))
+        if q:
+            return [_Op('L', 4) for _ in range(max(nq, 1))], [r for r in regs if r[0] == 'x'], \
+                [r for r in regs if r[0] == 'v']
+        dst = regs[:2] if mn.startswith('ldp') else regs[:1]
+        return [_Op('l', 3)], [r for r in regs if r not in dst], dst
+    if mn.startswith('st'):
+        nq = len(re.findall(r'\bq\d+|\bv\d+\.(?:16b|8h|4s|2d)', ops.split('[')[0]))
+        if q:
+            return [_Op('S', 1) for _ in range(max(nq, 1))], regs, []
+        return [_Op('a', 1)], regs, []
+    if mn in ('b', 'br', 'blr', 'bl', 'ret', 'cbz', 'cbnz', 'tbz', 'tbnz') or mn.startswith('b.'):
+        return [_Op('b', 1)], regs, []
+    if mn in ('ins', 'dup', 'mov', 'fmov') and regs and regs[0][0] == 'v' and any(r[0] == 'x' for r in regs[1:]):
+        return [_Op('i', 3)], rest, first
+    if q:
+        lat = 4 if mn.startswith(('f', 'scvtf', 'ucvtf', 'sqdm', 'sqrdm', 'mul', 'mla', 'mls', 'smull',
+                                  'umull', 'smlal', 'umlal', 'smlsl', 'pmull', 'tbl')) else 3
+        if mn.startswith(('st', 'ld')):
+            lat = 4
+        return [_Op('v', lat)], rest, first
+    if mn in ('mul', 'madd', 'msub', 'smull', 'umull', 'smaddl', 'umaddl', 'smsubl', 'umulh', 'smulh',
+              'mneg', 'sdiv', 'udiv'):
+        return [_Op('m', 12 if 'div' in mn else 3)], rest, first
+    if regs and regs[0][0] == 'v':            # 64-bit ASIMD / scalar FP
+        return [_Op('a', 4 if mn.startswith('f') else 3)], rest, first
+    if mn in ('cmp', 'cmn', 'tst', 'ccmp', 'ccmn'):
+        return [_Op('a', 1)], regs, ['nzcv']
+    if mn.startswith(('csel', 'csinc', 'csinv', 'csneg', 'cset', 'adc', 'sbc')):
+        return [_Op('a', 1)], rest + ['nzcv'], first
+    if mn.endswith('s') and mn[:-1] in ('add', 'sub', 'and', 'bic'):
+        return [_Op('a', 1)], rest, first + ['nzcv']
+    return [_Op('a', 1)], rest, first
+
+
+def hw_cycles(texts):
+    if a55sched is None or not hasattr(a55sched, 'HwMachine'):
+        return -1
+    m = a55sched.HwMachine()
+    cache = {}
+    last = 0
+    for t in texts:
+        c = cache.get(t)
+        if c is None:
+            c = cache[t] = classify(t)
+        ops, src, dst = c
+        for o in ops:
+            u = m.earliest(o, src)
+            m.issue(o, u, src, dst)
+            last = max(last, u + 1)
+    return max(last, max(m.ready.values(), default=0))
 
 MODELS = [('cortex-a55', 'cortex-a55', ['cortex-a55']),
           ('neoverse-n1', 'neoverse-n1', ['cortex-a78', 'neoverse-n1'])]
@@ -99,13 +199,18 @@ def mca(seq, ins, cpu, td):
     return len(body), int(m.group(1)) if m else -1
 
 
+def hw(seq, ins):
+    return hw_cycles([ins[pc] for pc in seq if pc in ins])
+
+
 def main():
     binary = sys.argv[1]
     names = subprocess.run([binary, 'list'], capture_output=True, text=True).stdout.splitlines()
     idx = [int(a) for a in sys.argv[2:]] or list(range(len(names)))
     ins, marker = disasm(binary)
-    print('%-12s %-44s %9s | %22s | %22s | %22s' % ('family', 'case', 'insns c/A', 'A55 cyc cpu-dsp/ArmRAL',
-                                                  'A78 cyc cpu-dsp/ArmRAL', 'N1 cyc cpu-dsp/ArmRAL'))
+    print('%-12s %-44s %9s | %22s | %22s | %22s | %22s' % ('family', 'case', 'insns c/A', 'A55 cyc cpu-dsp/ArmRAL',
+                                                  'A78 cyc cpu-dsp/ArmRAL', 'N1 cyc cpu-dsp/ArmRAL',
+                                                  'A55hw cyc cpu-dsp/ArmRAL'))
     with tempfile.TemporaryDirectory() as td:
         for i in idx:
             _, fam, name = names[i].split('\t')
@@ -122,11 +227,12 @@ def main():
                     res[cpu] = (a[1], b[1])
                     if cpu == 'cortex-a55':
                         ninsn = (a[0], b[0])
-            if len(res) < 3:
+                        res['hw'] = (hw(segs[0], ins), hw(segs[1], ins))
+            if len(res) < 4:
                 continue
             cells = ['%9d/%-9d %4.2fx' % (res[c][0], res[c][1], res[c][1] / max(res[c][0], 1))
-                     for c in ('cortex-a55', 'cortex-a78', 'neoverse-n1')]
-            print('%-12s %-44s %5.2f | %s | %s | %s' % (fam, name, ninsn[0] / max(ninsn[1], 1), *cells))
+                     for c in ('cortex-a55', 'cortex-a78', 'neoverse-n1', 'hw')]
+            print('%-12s %-44s %5.2f | %s | %s | %s | %s' % (fam, name, ninsn[0] / max(ninsn[1], 1), *cells))
             sys.stdout.flush()
 
 
