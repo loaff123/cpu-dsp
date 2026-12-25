@@ -121,32 +121,18 @@ armral_status armral_cmplx_matmul_ahb_f32(uint16_t m, uint16_t n, uint16_t k,
 armral_status armral_cmplx_matmul_aah_f32(uint16_t m, uint16_t n, const armral_cmplx_f32_t *p_src_a,
                                           armral_cmplx_f32_t *p_dst_c)
 {
+    /* A^H once into scratch, then the GEMM kernel; diagonal made real */
+    armral_cmplx_f32_t *ah = ac_scratch(1, sizeof(armral_cmplx_f32_t) * ((size_t)m * n + 4));
+    if (!ah)
+        return ARMRAL_FAIL;
     for (uint32_t i = 0; i < m; i++)
-        for (uint32_t j = i; j < m; j++) {
-            const armral_cmplx_f32_t *x = p_src_a + (size_t)i * n, *y = p_src_a + (size_t)j * n;
-            float sr = 0, si = 0;
-            uint32_t t = 0;
-#if AC_NEON
-            float32x4_t vr = vdupq_n_f32(0), vi = vr;
-            for (; t + 4 <= n; t += 4) {
-                float32x4x2_t a = vld2q_f32((const float *)(x + t)), b = vld2q_f32((const float *)(y + t));
-                vr = vfmaq_f32(vfmaq_f32(vr, a.val[0], b.val[0]), a.val[1], b.val[1]);
-                vi = vfmsq_f32(vfmaq_f32(vi, a.val[1], b.val[0]), a.val[0], b.val[1]);
-            }
-            sr = vaddvq_f32(vr);
-            si = vaddvq_f32(vi);
-#endif
-            for (; t < n; t++) {
-                sr += x[t].re * y[t].re + x[t].im * y[t].im;
-                si += x[t].im * y[t].re - x[t].re * y[t].im;
-            }
-            if (i == j)
-                si = 0;
-            p_dst_c[i * m + j].re = sr;
-            p_dst_c[i * m + j].im = si;
-            p_dst_c[j * m + i].re = sr;
-            p_dst_c[j * m + i].im = -si;
+        for (uint32_t t = 0; t < n; t++) {
+            ah[(size_t)t * m + i].re = p_src_a[(size_t)i * n + t].re;
+            ah[(size_t)t * m + i].im = -p_src_a[(size_t)i * n + t].im;
         }
+    ac_gemm_f32(m, m, n, p_src_a, n, 1, 0, ah, m, p_dst_c, m);
+    for (uint32_t i = 0; i < m; i++)
+        p_dst_c[i * m + i].im = 0;
     return ARMRAL_SUCCESS;
 }
 
@@ -213,6 +199,24 @@ armral_status armral_cmplx_matmul_i16_32bit(uint16_t m, uint16_t n, uint16_t k,
     for (uint32_t i = 0; i < m; i++) {
         uint32_t j = 0;
 #if AC_NEON
+        for (; j + 8 <= n; j += 8) {
+            int32x4_t re0 = vdupq_n_s32(0), im0 = re0, re1 = re0, im1 = re0;
+            for (uint32_t t = 0; t < k; t++) {
+                int16x8x2_t b = vld2q_s16((const int16_t *)(B + (size_t)t * n + j));
+                int16_t ar = A[(size_t)i * k + t].re, ai = A[(size_t)i * k + t].im;
+                re0 = vqdmlal_n_s16(re0, vget_low_s16(b.val[0]), ar);
+                re1 = vqdmlal_high_n_s16(re1, b.val[0], ar);
+                im0 = vqdmlal_n_s16(im0, vget_low_s16(b.val[1]), ar);
+                im1 = vqdmlal_high_n_s16(im1, b.val[1], ar);
+                re0 = vqdmlsl_n_s16(re0, vget_low_s16(b.val[1]), ai);
+                re1 = vqdmlsl_high_n_s16(re1, b.val[1], ai);
+                im0 = vqdmlal_n_s16(im0, vget_low_s16(b.val[0]), ai);
+                im1 = vqdmlal_high_n_s16(im1, b.val[0], ai);
+            }
+            int16x8x2_t o = {{vqshrn_high_n_s32(vqshrn_n_s32(re0, 16), re1, 16),
+                              vqshrn_high_n_s32(vqshrn_n_s32(im0, 16), im1, 16)}};
+            vst2q_s16((int16_t *)(C + (size_t)i * n + j), o);
+        }
         for (; j + 4 <= n; j += 4) {
             int32x4_t re = vdupq_n_s32(0), im = re;
             for (uint32_t t = 0; t < k; t++) {
@@ -257,7 +261,56 @@ struct mv_layout {
 static void mv_i16(const struct mv_layout *L, uint32_t m, uint32_t n, int bits32)
 {
     const uint32_t nq = L->nm * L->nv;
-    for (uint32_t q = 0; q < nq; q++) {
+    uint32_t q0 = 0;
+#if AC_NEON
+    /* contiguous layouts: four vectors per step; same arithmetic as below */
+    if (!L->pa16 && (L->nv == 1 || L->nv % 4 == 0) && (bits32 == 0 || bits32 == 3))
+        for (; q0 + 4 <= nq; q0 += 4) {
+            const uint32_t b = q0 / L->nv;
+            for (uint32_t r = 0; r < m; r++) {
+                int64x2_t rl = vdupq_n_s64(0), rh = rl, il = rl, ih = rl;
+                int32x4_t rr = vdupq_n_s32(0), ii = rr, ri = rr, ir = rr;
+                for (uint32_t c = 0; c < n; c++) {
+                    size_t e = (size_t)(r * n + c) * L->nm + b;
+                    int16x4_t ar, ai;
+                    if (L->nv == 1) {
+                        int16x4x2_t a = vld2_s16((const int16_t *)(L->a16 + e));
+                        ar = a.val[0];
+                        ai = a.val[1];
+                    } else {
+                        ar = vdup_n_s16(L->a16[e].re);
+                        ai = vdup_n_s16(L->a16[e].im);
+                    }
+                    int16x4x2_t x = vld2_s16((const int16_t *)(L->x16 + (size_t)c * nq + q0));
+                    if (!bits32) {
+                        int32x4_t pr = vmlsl_s16(vmull_s16(ar, x.val[0]), ai, x.val[1]);
+                        rl = vaddw_s32(rl, vget_low_s32(pr));
+                        rh = vaddw_high_s32(rh, pr);
+                        int32x4_t p1 = vmull_s16(ar, x.val[1]), p2 = vmull_s16(ai, x.val[0]);
+                        il = vaddw_s32(vaddw_s32(il, vget_low_s32(p1)), vget_low_s32(p2));
+                        ih = vaddw_high_s32(vaddw_high_s32(ih, p1), p2);
+                    } else {
+                        rr = vqdmlal_s16(rr, ar, x.val[0]);
+                        ii = vqdmlal_s16(ii, ai, x.val[1]);
+                        ri = vqdmlal_s16(ri, ar, x.val[1]);
+                        ir = vqdmlal_s16(ir, ai, x.val[0]);
+                    }
+                }
+                int16x4x2_t o;
+                if (!bits32) {
+                    int32x4_t re = vcombine_s32(vqmovn_s64(vshrq_n_s64(rl, 15)), vqmovn_s64(vshrq_n_s64(rh, 15)));
+                    int32x4_t im = vcombine_s32(vqmovn_s64(vshrq_n_s64(il, 15)), vqmovn_s64(vshrq_n_s64(ih, 15)));
+                    o.val[0] = vqmovn_s32(re);
+                    o.val[1] = vqmovn_s32(im);
+                } else {
+                    o.val[0] = vqshrn_n_s32(vqaddq_s32(rr, vqnegq_s32(ii)), 16);
+                    o.val[1] = vqshrn_n_s32(vqaddq_s32(ir, ri), 16);
+                }
+                vst2_s16((int16_t *)(L->y16 + (size_t)r * nq + q0), o);
+            }
+        }
+#endif
+    for (uint32_t q = q0; q < nq; q++) {
         uint32_t b = q / L->nv;
         for (uint32_t r = 0; r < m; r++) {
             if (!bits32) {
