@@ -265,7 +265,7 @@ armral_status armral_cmplx_mat_vec_mult_batch_f32_pa(
     const armral_cmplx_f32_t **p_srcs_a, const armral_cmplx_f32_t **p_srcs_x,
     armral_cmplx_f32_t **p_dsts);
 
-/* ---- Matrix-matrix products: C (m x k) = A (m x n) B (n x k) ------------ */
+/* ---- Matrix-matrix products: C (m x n) = A (m x k) B (k x n), row-major -- */
 armral_status armral_cmplx_matmul_i16(uint16_t m, uint16_t n, uint16_t k,
                                       const armral_cmplx_int16_t *p_src_a,
                                       const armral_cmplx_int16_t *p_src_b,
@@ -287,12 +287,13 @@ armral_status armral_cmplx_matmul_f32(uint16_t m, uint16_t n, uint16_t k,
 armral_status armral_cmplx_matmul_aah_f32(uint16_t m, uint16_t n,
                                           const armral_cmplx_f32_t *p_src_a,
                                           armral_cmplx_f32_t *p_dst_c);
-/* C (m x k) = A^H B, A is n x m, B is n x k. */
+/* C (m x n) = A^H B, A is k x m, B is k x n. */
 armral_status armral_cmplx_matmul_ahb_f32(uint16_t m, uint16_t n, uint16_t k,
                                           const armral_cmplx_f32_t *p_src_a,
                                           const armral_cmplx_f32_t *p_src_b,
                                           armral_cmplx_f32_t *p_dst);
-/* Fixed-size products. The *_iq variants take split re/im planes. */
+/* Fixed-size products of column-major matrices. The *_iq variants take
+ * split re/im planes. */
 armral_status armral_cmplx_mat_mult_2x2_f16(const armral_cmplx_f16_t *p_src_a,
                                             const armral_cmplx_f16_t *p_src_b,
                                             armral_cmplx_f16_t *p_dst);
