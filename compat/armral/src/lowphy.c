@@ -75,6 +75,12 @@ armral_status armral_scramble_code_block(const uint8_t *src, const uint8_t *seq,
     const uint32_t n = (num_bits + 7) / 8;
     uint32_t i = 0;
 #if AC_NEON
+    for (; i + 32 <= n; i += 32) {
+        uint8x16_t a = vld1q_u8(src + i), b = vld1q_u8(src + i + 16);
+        uint8x16_t c = vld1q_u8(seq + i), d = vld1q_u8(seq + i + 16);
+        vst1q_u8(dst + i, veorq_u8(a, c));
+        vst1q_u8(dst + i + 16, veorq_u8(b, d));
+    }
     for (; i + 16 <= n; i += 16)
         vst1q_u8(dst + i, veorq_u8(vld1q_u8(src + i), vld1q_u8(seq + i)));
 #endif
@@ -359,8 +365,10 @@ armral_status armral_corr_coeff_i16(uint32_t n, const armral_cmplx_int16_t *a,
         pi = qadd64(pi, -(int64_t)(a0 * b1));
         pr = qadd64(pr, a1 * b1);
         pi = qadd64(pi, a1 * b0);
-        xs += a0 * a0 + a1 * a1;
-        ys += b0 * b0 + b1 * b1;
+        xs += (int64_t)(a0 * a0);
+        xs += (int64_t)(a1 * a1);
+        ys += (int64_t)(b0 * b0);
+        ys += (int64_t)(b1 * b1);
     }
     if (n == 0)
         return ARMRAL_ARGUMENT_ERROR;

@@ -32,7 +32,21 @@ static void fir_f32(uint32_t nout, uint32_t step, uint32_t taps, const armral_cm
             vst2q_f32((float *)(y + n), (float32x4x2_t){{r0, i0}});
             vst2q_f32((float *)(y + n + 4), (float32x4x2_t){{r1, i1}});
         }
-    else
+    else {
+        for (; n + 8 <= nout; n += 8) {
+            float32x4_t r0 = vdupq_n_f32(0), i0 = r0, r1 = r0, i1 = r0;
+            for (uint32_t t = 0; t < taps; t++) {
+                float32x4x4_t v = vld4q_f32((const float *)(x + 2 * n + t));
+                float32x4x4_t u = vld4q_f32((const float *)(x + 2 * n + 8 + t));
+                float br = b[t].re, bi = b[t].im;
+                r0 = vfmsq_n_f32(vfmaq_n_f32(r0, v.val[0], br), v.val[1], bi);
+                i0 = vfmaq_n_f32(vfmaq_n_f32(i0, v.val[1], br), v.val[0], bi);
+                r1 = vfmsq_n_f32(vfmaq_n_f32(r1, u.val[0], br), u.val[1], bi);
+                i1 = vfmaq_n_f32(vfmaq_n_f32(i1, u.val[1], br), u.val[0], bi);
+            }
+            vst2q_f32((float *)(y + n), (float32x4x2_t){{r0, i0}});
+            vst2q_f32((float *)(y + n + 4), (float32x4x2_t){{r1, i1}});
+        }
         for (; n + 4 <= nout; n += 4) {
             float32x4_t r0 = vdupq_n_f32(0), i0 = r0;
             for (uint32_t t = 0; t < taps; t++) {
@@ -44,6 +58,7 @@ static void fir_f32(uint32_t nout, uint32_t step, uint32_t taps, const armral_cm
             }
             vst2q_f32((float *)(y + n), (float32x4x2_t){{r0, i0}});
         }
+    }
 #endif
     for (; n < nout; n++) {
         float sr = 0, si = 0;
@@ -159,6 +174,34 @@ armral_status armral_fir_filter_cs16(uint32_t size, uint32_t taps, const armral_
 {
     uint32_t n = 0;
 #if AC_NEON
+    for (; n + 16 <= size; n += 16) {
+        int32x4_t r0 = vdupq_n_s32(0), r1 = r0, r2 = r0, r3 = r0, i0 = r0, i1 = r0, i2 = r0, i3 = r0;
+        for (uint32_t t = 0; t < taps; t++) {
+            int16x8x2_t v = vld2q_s16((const int16_t *)(x + n + t));
+            int16x8x2_t u = vld2q_s16((const int16_t *)(x + n + 8 + t));
+            int16_t br = b[t].re, bi = b[t].im;
+            r0 = vqdmlal_n_s16(r0, vget_low_s16(v.val[0]), br);
+            r1 = vqdmlal_high_n_s16(r1, v.val[0], br);
+            r2 = vqdmlal_n_s16(r2, vget_low_s16(u.val[0]), br);
+            r3 = vqdmlal_high_n_s16(r3, u.val[0], br);
+            i0 = vqdmlal_n_s16(i0, vget_low_s16(v.val[0]), bi);
+            i1 = vqdmlal_high_n_s16(i1, v.val[0], bi);
+            i2 = vqdmlal_n_s16(i2, vget_low_s16(u.val[0]), bi);
+            i3 = vqdmlal_high_n_s16(i3, u.val[0], bi);
+            r0 = vqdmlsl_n_s16(r0, vget_low_s16(v.val[1]), bi);
+            r1 = vqdmlsl_high_n_s16(r1, v.val[1], bi);
+            r2 = vqdmlsl_n_s16(r2, vget_low_s16(u.val[1]), bi);
+            r3 = vqdmlsl_high_n_s16(r3, u.val[1], bi);
+            i0 = vqdmlal_n_s16(i0, vget_low_s16(v.val[1]), br);
+            i1 = vqdmlal_high_n_s16(i1, v.val[1], br);
+            i2 = vqdmlal_n_s16(i2, vget_low_s16(u.val[1]), br);
+            i3 = vqdmlal_high_n_s16(i3, u.val[1], br);
+        }
+        vst2q_s16((int16_t *)(y + n), (int16x8x2_t){{vqrshrn_high_n_s32(vqrshrn_n_s32(r0, 16), r1, 16),
+                                                     vqrshrn_high_n_s32(vqrshrn_n_s32(i0, 16), i1, 16)}});
+        vst2q_s16((int16_t *)(y + n + 8), (int16x8x2_t){{vqrshrn_high_n_s32(vqrshrn_n_s32(r2, 16), r3, 16),
+                                                         vqrshrn_high_n_s32(vqrshrn_n_s32(i2, 16), i3, 16)}});
+    }
     for (; n + 8 <= size; n += 8) {
         int32x4_t rl = vdupq_n_s32(0), rh = rl, il = rl, ih = rl;
         for (uint32_t t = 0; t < taps; t++) {
