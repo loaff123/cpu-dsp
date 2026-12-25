@@ -43,7 +43,7 @@ def main():
         sizes = sorted({r['n'] for r in rs})
         for core, key, var in (('Cortex-A55', 'cortex-a55+bp', 'a55'), ('A78-class (Neoverse N1 model)', 'neoverse-n1+bp', 'a78')):
             print('\n%s, %s: cycles per call (llvm-mca + mispredict estimate)\n' % (g, core))
-            print('| n | ' + ' | '.join(impls) + ' |')
+            print('| n | ' + ' | '.join(i.replace('__', '::') for i in impls) + ' |')
             print('|---' * (len(impls) + 1) + '|')
             for n in sizes:
                 cells = []

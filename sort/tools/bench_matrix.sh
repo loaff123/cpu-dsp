@@ -12,20 +12,20 @@ SECTIONS="$*"
 if want sort32; then
   for n in 16 64 256 1024 4096 65536 1048576; do r=$(reps $n)
     run "sort int32/dsp:$B:a55:sort_i32:$n:$r" "sort int32/dsp:$B:a78:sort_i32:$n:$r" \
-        "sort int32/vqsort:$C:-:vqsort_i32:$n:$r" "sort int32/std::sort:$C:-:std_sort_i32:$n:$r"
+        "sort int32/vqsort:$C:-:vqsort_i32:$n:$r" "sort int32/std__sort:$C:-:std_sort_i32:$n:$r"
     [ $n -le 65536 ] && run "sort int32/qsort:$C:-:qsort_i32:$n:$r"
   done
 fi
 if want sortf; then
   for n in 64 4096 65536; do r=$(reps $n)
     run "sort float32/dsp:$B:a55:sort_f32:$n:$r" "sort float32/dsp:$B:a78:sort_f32:$n:$r" \
-        "sort float32/vqsort:$C:-:vqsort_f32:$n:$r" "sort float32/std::sort:$C:-:std_sort_f32:$n:$r"
+        "sort float32/vqsort:$C:-:vqsort_f32:$n:$r" "sort float32/std__sort:$C:-:std_sort_f32:$n:$r"
   done
 fi
 if want sort64; then
   for n in 64 4096 65536; do r=$(reps $n)
     run "sort int64/dsp:$B:a55:sort_i64:$n:$r" "sort int64/dsp:$B:a78:sort_i64:$n:$r" \
-        "sort int64/vqsort:$C:-:vqsort_i64:$n:$r" "sort int64/std::sort:$C:-:std_sort_i64:$n:$r"
+        "sort int64/vqsort:$C:-:vqsort_i64:$n:$r" "sort int64/std__sort:$C:-:std_sort_i64:$n:$r"
   done
 fi
 if want small; then
@@ -36,33 +36,33 @@ fi
 if want pairs; then
   for n in 256 4096 65536; do r=$(reps $n)
     run "argsort int32 (stable)/dsp:$B:a55:argsort_i32:$n:$r" "argsort int32 (stable)/dsp:$B:a78:argsort_i32:$n:$r" \
-        "argsort int32 (stable)/std::stable_sort:$C:-:std_stable_pairs:$n:$r"
+        "argsort int32 (stable)/std__stable_sort:$C:-:std_stable_pairs:$n:$r"
   done
 fi
 if want topk; then
   for n in 256 4096 65536 1048576; do r=$(reps $n)
     run "top-16 int32 with indices/dsp:$B:a55:topk_i32:$n:$r" "top-16 int32 with indices/dsp:$B:a78:topk_i32:$n:$r" \
-        "top-16 int32 with indices/std::partial_sort:$C:-:std_topk_i32:$n:$r" \
+        "top-16 int32 with indices/std__partial_sort:$C:-:std_topk_i32:$n:$r" \
         "top-16 int32 with indices/vqsort partial:$C:-:vqpartial_i32:$n:$r"
   done
 fi
 if want nth; then
   for n in 256 4096 65536; do r=$(reps $n)
     run "nth_element (median) int32/dsp:$B:a55:nth_i32:$n:$r" "nth_element (median) int32/dsp:$B:a78:nth_i32:$n:$r" \
-        "nth_element (median) int32/std::nth_element:$C:-:std_nth_i32:$n:$r" \
+        "nth_element (median) int32/std__nth_element:$C:-:std_nth_i32:$n:$r" \
         "nth_element (median) int32/vqselect:$C:-:vqselect_i32:$n:$r"
   done
 fi
 if want search; then
   for n in 4096 65536; do
     run "argmax int32/dsp:$B:a55:argmax_i32:$n:1" "argmax int32/dsp:$B:a78:argmax_i32:$n:1" \
-        "argmax int32/std::max_element:$C:-:std_maxelem_i32:$n:1"
+        "argmax int32/std__max_element:$C:-:std_maxelem_i32:$n:1"
   done
   for n in 4096 1048576; do
     run "lower_bound int32, 1000 queries/dsp single:$B:a55:bound:$n:1000" "lower_bound int32, 1000 queries/dsp single:$B:a78:bound:$n:1000" \
         "lower_bound int32, 1000 queries/dsp batch:$B:a55:bound_batch:$n:1000" "lower_bound int32, 1000 queries/dsp batch:$B:a78:bound_batch:$n:1000" \
         "lower_bound int32, 1000 queries/dsp B-tree:$B:a55:btree_batch:$n:1000" "lower_bound int32, 1000 queries/dsp B-tree:$B:a78:btree_batch:$n:1000" \
-        "lower_bound int32, 1000 queries/std::lower_bound:$C:-:bound_std:$n:1000"
+        "lower_bound int32, 1000 queries/std__lower_bound:$C:-:bound_std:$n:1000"
   done
 fi
 if want scl; then
