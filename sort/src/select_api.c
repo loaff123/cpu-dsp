@@ -68,6 +68,35 @@ static size_t next_cand(const struct dsp_kern *K, const void *x, size_t n, size_
     }
 }
 
+/* Next 32-key block at or after pos with possible candidates; returns its
+ * start (or n) and the candidate mask. */
+static size_t next_block(const struct dsp_kern *K, const void *x, size_t n, size_t pos, int32_t t, int kind,
+                         int desc, uint32_t *m)
+{
+    int32_t thr = desc ? ~t : t;
+    switch (kind) {
+    case 0:
+        return pos + K->scanm32((const int32_t *)x + pos, n - pos, thr, desc, m);
+    case 3:
+        if (desc ? thr < INT16_MIN : thr > INT16_MAX)
+            break;                          /* every key passes */
+        if (desc ? thr > INT16_MAX : thr < INT16_MIN)
+            return n;
+        return pos + K->scanm16((const int16_t *)x + pos, n - pos, (int16_t)thr, desc, m);
+    case 2: {
+        int32_t b = dsp_f2k(thr);
+        float f;
+        memcpy(&f, &b, 4);
+        return pos + K->scanmf((const float *)x + pos, n - pos, f, desc, m);
+    }
+    default:
+        break;
+    }
+    size_t c = n - pos < 32 ? n - pos : 32;  /* no filter: examine all */
+    *m = c == 32 ? 0xffffffffu : (1u << c) - 1;
+    return pos;
+}
+
 static size_t topk(const void *x, size_t n, size_t k, int kind, unsigned flags, void *val, size_t vb, uint32_t *idx)
 {
     if (k > n)
@@ -85,19 +114,24 @@ static size_t topk(const void *x, size_t n, size_t k, int kind, unsigned flags, 
         K->sort64(b, k);
         size_t pos = k;
         int32_t t = (int32_t)(b[k - 1] >> 32);
-        while (pos < n && (pos = next_cand(K, x, n, pos, t, kind, desc)) < n) {
-            int32_t r = rank_of(x, pos, kind, desc);
-            if (r < t) {
-                int64_t v = pack(r, pos);
-                size_t j = k - 1;
-                while (j > 0 && b[j - 1] > v) {
-                    b[j] = b[j - 1];
-                    j--;
+        uint32_t m;
+        while (pos < n && (pos = next_block(K, x, n, pos, t, kind, desc, &m)) < n) {
+            while (m) {
+                size_t e = pos + (unsigned)__builtin_ctz(m);
+                m &= m - 1;
+                int32_t r = rank_of(x, e, kind, desc);
+                if (r < t) {
+                    int64_t v = pack(r, e);
+                    size_t j = k - 1;
+                    while (j > 0 && b[j - 1] > v) {
+                        b[j] = b[j - 1];
+                        j--;
+                    }
+                    b[j] = v;
+                    t = (int32_t)(b[k - 1] >> 32);
                 }
-                b[j] = v;
-                t = (int32_t)(b[k - 1] >> 32);
             }
-            pos++;
+            pos += 32;
         }
         for (size_t j = 0; j < k; j++) {
             size_t i = (uint32_t)b[j];
@@ -384,17 +418,23 @@ static void stream_push(struct dsp_sort_stream *s, const void *x, size_t n, int 
                 stream_reduce(s);
             continue;
         }
-        pos = next_cand(K, x, n, pos, s->thr, kind, desc);
+        uint32_t m;
+        pos = next_block(K, x, n, pos, s->thr, kind, desc, &m);
         if (pos >= n)
             break;
-        int32_t r = rank_of(x, pos, kind, desc);
-        if (r < s->thr) {
-            s->key[s->cnt] = r;
-            s->idx[s->cnt++] = s->seen + pos;
-            if (s->cnt == s->cap)
-                stream_reduce(s);
+        size_t end = pos + 32;
+        while (m && s->has_thr) {
+            size_t e = pos + (unsigned)__builtin_ctz(m);
+            m &= m - 1;
+            int32_t r = rank_of(x, e, kind, desc);
+            if (r < s->thr) {
+                s->key[s->cnt] = r;
+                s->idx[s->cnt++] = s->seen + e;
+                if (s->cnt == s->cap)
+                    stream_reduce(s);
+            }
         }
-        pos++;
+        pos = end;
     }
     s->seen += n;
 }

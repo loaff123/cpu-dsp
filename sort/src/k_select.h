@@ -367,3 +367,156 @@ static size_t K(scanflt)(const float *x, size_t n, float thr, int desc)
     }
     return n;
 }
+
+/* ---- block filters with candidate masks ---- */
+#define SCANM_TAIL(T, PASS) do { \
+        uint32_t m_ = 0; \
+        for (size_t j_ = 0; j_ < 32 && i + j_ < n; j_++) \
+            m_ |= (uint32_t)(PASS(x[i + j_])) << j_; \
+        if (m_) { *mask = m_; return i; } \
+    } while (0)
+
+#if KNEON
+static const uint32_t wbits32[32] __attribute__((aligned(16))) = {
+    1u << 0, 1u << 1, 1u << 2, 1u << 3, 1u << 4, 1u << 5, 1u << 6, 1u << 7,
+    1u << 8, 1u << 9, 1u << 10, 1u << 11, 1u << 12, 1u << 13, 1u << 14, 1u << 15,
+    1u << 16, 1u << 17, 1u << 18, 1u << 19, 1u << 20, 1u << 21, 1u << 22, 1u << 23,
+    1u << 24, 1u << 25, 1u << 26, 1u << 27, 1u << 28, 1u << 29, 1u << 30, 1u << 31};
+static const uint16_t wbits16[16] __attribute__((aligned(16))) = {
+    1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+
+/* 8 lane masks of 4 keys -> 32-bit mask with one ADDV */
+DSP_INLINE uint32_t mask32_of(const uint32x4_t *m)
+{
+    uint32x4_t s = vandq_u32(m[0], vld1q_u32(wbits32));
+    for (int j = 1; j < 8; j++)
+        s = vaddq_u32(s, vandq_u32(m[j], vld1q_u32(wbits32 + 4 * j)));
+    return vaddvq_u32(s);
+}
+#endif
+
+static size_t K(scanm32)(const int32_t *x, size_t n, int32_t thr, int desc, uint32_t *mask)
+{
+    size_t i = 0;
+#if KNEON
+    V4 T = vdupq_n_s32(thr);
+    for (; i + 32 <= n; i += 32) {
+        const int32_t *p = x + i;
+        V4 v[8];
+        for (int j = 0; j < 8; j++)
+            v[j] = vld1q_s32(p + 4 * j);
+        if (!desc) {
+            V4 a = vminq_s32(vminq_s32(vminq_s32(v[0], v[1]), vminq_s32(v[2], v[3])),
+                             vminq_s32(vminq_s32(v[4], v[5]), vminq_s32(v[6], v[7])));
+            if (vminvq_s32(a) >= thr)
+                continue;
+        } else {
+            V4 a = vmaxq_s32(vmaxq_s32(vmaxq_s32(v[0], v[1]), vmaxq_s32(v[2], v[3])),
+                             vmaxq_s32(vmaxq_s32(v[4], v[5]), vmaxq_s32(v[6], v[7])));
+            if (vmaxvq_s32(a) <= thr)
+                continue;
+        }
+        uint32x4_t m[8];
+        for (int j = 0; j < 8; j++)
+            m[j] = desc ? vcgtq_s32(v[j], T) : vcltq_s32(v[j], T);
+        *mask = mask32_of(m);
+        return i;
+    }
+#endif
+    for (; i < n; i += 32) {
+        if (desc) {
+#define P_(v) ((v) > thr)
+            SCANM_TAIL(int32_t, P_);
+#undef P_
+        } else {
+#define P_(v) ((v) < thr)
+            SCANM_TAIL(int32_t, P_);
+#undef P_
+        }
+    }
+    return n;
+}
+
+static size_t K(scanmf)(const float *x, size_t n, float thr, int desc, uint32_t *mask)
+{
+    size_t i = 0;
+#if KNEON
+    float32x4_t T = vdupq_n_f32(thr);
+    for (; i + 32 <= n; i += 32) {
+        const float *p = x + i;
+        float32x4_t v[8];
+        for (int j = 0; j < 8; j++)
+            v[j] = vld1q_f32(p + 4 * j);
+        /* fmin/fmax propagate NaN: a block with a NaN is examined */
+        if (!desc) {
+            float32x4_t a = vminq_f32(vminq_f32(vminq_f32(v[0], v[1]), vminq_f32(v[2], v[3])),
+                                      vminq_f32(vminq_f32(v[4], v[5]), vminq_f32(v[6], v[7])));
+            if (vminvq_f32(a) > thr)
+                continue;
+        } else {
+            float32x4_t a = vmaxq_f32(vmaxq_f32(vmaxq_f32(v[0], v[1]), vmaxq_f32(v[2], v[3])),
+                                      vmaxq_f32(vmaxq_f32(v[4], v[5]), vmaxq_f32(v[6], v[7])));
+            if (vmaxvq_f32(a) < thr)
+                continue;
+        }
+        uint32x4_t m[8];
+        for (int j = 0; j < 8; j++)    /* !(x > thr) / !(x < thr): NaN passes */
+            m[j] = desc ? vmvnq_u32(vcltq_f32(v[j], T)) : vmvnq_u32(vcgtq_f32(v[j], T));
+        *mask = mask32_of(m);
+        if (*mask)
+            return i;
+    }
+#endif
+    for (; i < n; i += 32) {
+        if (desc) {
+#define P_(v) (!((v) < thr))
+            SCANM_TAIL(float, P_);
+#undef P_
+        } else {
+#define P_(v) (!((v) > thr))
+            SCANM_TAIL(float, P_);
+#undef P_
+        }
+    }
+    return n;
+}
+
+static size_t K(scanm16)(const int16_t *x, size_t n, int16_t thr, int desc, uint32_t *mask)
+{
+    size_t i = 0;
+#if KNEON
+    int16x8_t T = vdupq_n_s16(thr);
+    uint16x8_t w0 = vld1q_u16(wbits16), w1 = vld1q_u16(wbits16 + 8);
+    for (; i + 32 <= n; i += 32) {
+        const int16_t *p = x + i;
+        int16x8_t v0 = vld1q_s16(p), v1 = vld1q_s16(p + 8), v2 = vld1q_s16(p + 16), v3 = vld1q_s16(p + 24);
+        if (!desc) {
+            if (vminvq_s16(vminq_s16(vminq_s16(v0, v1), vminq_s16(v2, v3))) >= thr)
+                continue;
+        } else {
+            if (vmaxvq_s16(vmaxq_s16(vmaxq_s16(v0, v1), vmaxq_s16(v2, v3))) <= thr)
+                continue;
+        }
+        uint16x8_t m0 = desc ? vcgtq_s16(v0, T) : vcltq_s16(v0, T);
+        uint16x8_t m1 = desc ? vcgtq_s16(v1, T) : vcltq_s16(v1, T);
+        uint16x8_t m2 = desc ? vcgtq_s16(v2, T) : vcltq_s16(v2, T);
+        uint16x8_t m3 = desc ? vcgtq_s16(v3, T) : vcltq_s16(v3, T);
+        uint32_t lo = vaddvq_u16(vaddq_u16(vandq_u16(m0, w0), vandq_u16(m1, w1)));
+        uint32_t hi = vaddvq_u16(vaddq_u16(vandq_u16(m2, w0), vandq_u16(m3, w1)));
+        *mask = lo | hi << 16;
+        return i;
+    }
+#endif
+    for (; i < n; i += 32) {
+        if (desc) {
+#define P_(v) ((v) > thr)
+            SCANM_TAIL(int16_t, P_);
+#undef P_
+        } else {
+#define P_(v) ((v) < thr)
+            SCANM_TAIL(int16_t, P_);
+#undef P_
+        }
+    }
+    return n;
+}

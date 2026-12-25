@@ -49,6 +49,12 @@ struct dsp_kern {
     /* float filter: first i with !(x[i] > thr) (desc = 0) or !(x[i] < thr)
      * (desc = 1): a superset of the total-order candidates (NaN passes) */
     size_t (*scanflt)(const float *x, size_t n, float thr, int desc);
+    /* block filters for top-k: the first 32-key block at or after x whose
+     * keys may beat thr (same tests as scan*); returns its offset (or n)
+     * and the candidate bit mask of its keys (bit j: x[offset + j]) */
+    size_t (*scanm32)(const int32_t *x, size_t n, int32_t thr, int desc, uint32_t *mask);
+    size_t (*scanm16)(const int16_t *x, size_t n, int16_t thr, int desc, uint32_t *mask);
+    size_t (*scanmf)(const float *x, size_t n, float thr, int desc, uint32_t *mask);
     /* argmax/argmin, first occurrence; dir 0 = max, 1 = min */
     size_t (*argext16)(const int16_t *x, size_t n, int dir);
     size_t (*argext32)(const int32_t *x, size_t n, int dir);
