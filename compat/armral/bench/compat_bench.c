@@ -20,7 +20,12 @@ __attribute__((noinline)) void marker(void) { __asm__ volatile("" ::: "memory");
 
 static uint64_t rs = 0x2545f4914f6cdd1dull;
 static uint64_t rnd(void) { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return rs; }
-static void fill(void *p, size_t n) { uint8_t *b = p; for (size_t i = 0; i < n; i++) b[i] = (uint8_t)rnd(); }
+static void fill(void *p, size_t n)
+{
+    uint8_t *b = p;
+    for (size_t i = 0; i + 8 <= n; i += 8) { uint64_t v = rnd(); memcpy(b + i, &v, 8); }
+    for (size_t i = n & ~(size_t)7; i < n; i++) b[i] = (uint8_t)rnd();
+}
 static double gauss(void)
 {
     double u = ((rnd() >> 11) + 0.5) / 9007199254740992.0, v = ((rnd() >> 11) + 0.5) / 9007199254740992.0;
@@ -28,9 +33,10 @@ static double gauss(void)
 }
 static int8_t s8(double x) { long q = lrint(x); return q > 127 ? 127 : q < -127 ? -127 : (int8_t)q; }
 
-#define BUF (1 << 20)
+#define BUF (1 << 18)
 static uint8_t A[BUF], B[BUF], C[BUF], D[BUF], E[BUF], W[4 * BUF];
-static float FA[BUF / 4], FB[BUF / 4];
+#define NF 16384
+static float FA[NF], FB[NF];
 
 /* one benchmark case: setup once, then run(lib) with lib 0 = cpu-dsp, 1 = ArmRAL */
 struct bcase {
@@ -41,7 +47,12 @@ struct bcase {
 #define L(ref, fn, ...) ((ref) ? ref_armral_##fn(__VA_ARGS__) : armral_##fn(__VA_ARGS__))
 
 /* ---- FEC ---- */
-static void s_bytes(void) { fill(A, BUF); fill(B, BUF); }
+static void s_bytes(void)
+{
+    static int done;
+    if (done++) return;
+    fill(A, BUF); fill(B, BUF);
+}
 static void r_crc(int ref) { uint64_t c; L(ref, crc_compute, ARMRAL_CRC_24A, 8448, A, &c); }
 static void r_ldpc_enc(int ref) { L(ref, ldpc_encode_block, A, LDPC_BASE_GRAPH_1, 384, 0, B); }
 static void r_ldpc_rm(int ref) { L(ref, ldpc_rate_matching, LDPC_BASE_GRAPH_1, 384, 25344, 0, 0, 8448, 0, ARMRAL_MOD_QPSK, A, B); }
@@ -102,9 +113,11 @@ static void r_tbcc_dec(int ref) { L(ref, tail_biting_convolutional_decode_block,
 /* ---- vector / matrix ---- */
 static void s_f32(void)
 {
-    for (int i = 0; i < BUF / 4; i++) { FA[i] = (float)gauss(); FB[i] = (float)gauss(); }
-    fill(A, BUF); fill(B, BUF);
-    for (int i = 0; i < BUF / 2; i++) { ((int16_t *)A)[i] /= 8; ((int16_t *)B)[i] /= 8; }
+    static int done;
+    if (done++) return;
+    for (int i = 0; i < NF; i++) { FA[i] = (float)gauss(); FB[i] = (float)gauss(); }
+    fill(A, 65536); fill(B, 65536);
+    for (int i = 0; i < 32768; i++) { ((int16_t *)A)[i] /= 8; ((int16_t *)B)[i] /= 8; }
 }
 #define CF(p) ((armral_cmplx_f32_t *)(p))
 #define CS(p) ((armral_cmplx_int16_t *)(p))
