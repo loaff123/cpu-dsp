@@ -9,8 +9,11 @@ set -u
 src=$1; lib=$2; utils=$3; out=$4; cxx=${5:-g++}; run=${6:-}
 here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out"
-grep -A2 'add_armral_test(' "$src/CMakeLists.txt" | tr '\n' ' ' | sed 's/--/\n/g' |
-  sed -n 's/.*add_armral_test( *\([a-z0-9_]*\) *\([^ )]*\)).*/\1 \2/p' | sort -u |
+python3 - "$src/CMakeLists.txt" <<'PY' |
+import re, sys
+for n, f in re.findall(r'add_armral_test\(\s*([a-z0-9_]+)\s+([^\s)]+)\s*\)', open(sys.argv[1]).read()):
+    print(n, f)
+PY
 while read -r name file; do
   exe="$out/$name"
   # resumable: skip tests that already have a result
