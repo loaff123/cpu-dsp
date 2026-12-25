@@ -37,13 +37,13 @@ def main():
         d.update(label=label, variant=var, op=op, n=int(n), reps=int(reps), dist=dist)
         if group:
             d['group'] = group
-        for k in ('instructions', 'mispredicts', 'cortex-a55', 'cortex-a55+bp', 'cortex-a78', 'cortex-a78+bp', 'neoverse-n1', 'neoverse-n1+bp'):
+        for k in ('instructions', 'mispredicts', 'cortex-a55', 'cortex-a55+bp', 'cortex-a78', 'cortex-a78+bp', 'neoverse-n1', 'neoverse-n1+bp', 'a55-hw', 'a55-hw+bp'):
             d[k] = d[k] / int(reps)
         with open(out, 'a') as fo:
             fo.write(json.dumps(d) + '\n')
-        print('%-12s %-6s n=%-8s A55 %9.0f  A78 %9.0f  N1 %9.0f  (+bp: %9.0f %9.0f %9.0f) instr %9.0f' % (
-            label, var, n, d['cortex-a55'], d['cortex-a78'], d['neoverse-n1'], d['cortex-a55+bp'], d['cortex-a78+bp'],
-            d['neoverse-n1+bp'], d['instructions']), flush=True)
+        print('%-12s %-6s n=%-8s +bp: A55 %9.0f  A55-hw %9.0f  A78 %9.0f  N1 %9.0f  instr %9.0f' % (
+            label, var, n, d['cortex-a55+bp'], d['a55-hw+bp'], d['cortex-a78+bp'], d['neoverse-n1+bp'],
+            d['instructions']), flush=True)
 
 
 if __name__ == '__main__':
