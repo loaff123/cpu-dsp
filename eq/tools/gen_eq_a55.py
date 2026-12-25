@@ -557,6 +557,85 @@ def phase_keys(NL):
             ['ai%d%d' % ij for ij in low] + ['zr%d' % l for l in range(NL)] + ['zi%d' % l for l in range(NL)])
 
 
+def planar_np(NR, NL):
+    """q registers per RE vector in the planar buffer of phase A1: y_r re, im
+    (2r, 2r + 1), then h_k re, im (2 NR + 2k, + 1), k = r * NL + l."""
+    return 2 * NR * (NL + 1)
+
+
+def stage_a1(g, NR, NL, MMSE, C, u):
+    """Gram matrix and matched filter from planar (deinterleaved) inputs,
+    streamed antenna by antenna: pass 1 updates all Gram accumulators
+    (NL^2 vectors) from one antenna row of H at a time, pass 2 the matched
+    filter (H reloaded with y). The loads of row r + 1 wait for those of
+    row r (dag 'after'), which bounds the live set. Each accumulation chain
+    is the one gram()/matched() compute: bit-identical to the C phase A."""
+    NP = planar_np(NR, NL)
+    hre = lambda r, l: 2 * NR + 2 * (r * NL + l)
+
+    mark = [None]
+
+    def row(planes):
+        # this row's loads wait until two thirds of the previous row's
+        # arithmetic has issued (at most about one row of loads in flight)
+        if mark[0] is not None:
+            lo, hi_ = mark[0], len(g.ops)
+            dep = list(range(lo, lo + 2 * (hi_ - lo) // 3))
+        else:
+            dep = []
+        start = len(g.ops)
+        vals = [g.op('ldr1', ['P'], off=16 * (u * NP + q)) for q in planes]
+        for i in range(start, len(g.ops)):
+            g.ops[i]['after'] = dep
+        mark[0] = len(g.ops)
+        return vals
+
+    ad, ar, ai = [None] * NL, {}, {}
+    for r in range(NR):
+        v = row([q for l in range(NL) for q in (hre(r, l), hre(r, l) + 1)])
+        hr = [v[2 * l] for l in range(NL)]
+        hi = [v[2 * l + 1] for l in range(NL)]
+        for i in range(NL):
+            if r == 0:
+                d = g.mul(hr[i], hr[i])
+                ad[i] = g.fma(d, hi[i], hi[i])
+            else:
+                ad[i] = g.fma(ad[i], hr[i], hr[i])
+                ad[i] = g.fma(ad[i], hi[i], hi[i])
+            for j in range(i):
+                if r == 0:
+                    sr, si = g.mul(hr[i], hr[j]), g.mul(hr[i], hi[j])
+                    ar[i, j] = g.fma(sr, hi[i], hi[j])
+                    ai[i, j] = g.fms(si, hi[i], hr[j])
+                else:
+                    ar[i, j] = g.fma(ar[i, j], hr[i], hr[j])
+                    ar[i, j] = g.fma(ar[i, j], hi[i], hi[j])
+                    ai[i, j] = g.fma(ai[i, j], hr[i], hi[j])
+                    ai[i, j] = g.fms(ai[i, j], hi[i], hr[j])
+    zr, zi = [None] * NL, [None] * NL
+    for r in range(NR):
+        v = row([2 * r, 2 * r + 1] + [q for l in range(NL) for q in (hre(r, l), hre(r, l) + 1)])
+        yr, yi = v[0], v[1]
+        for l in range(NL):
+            hr, hi = v[2 + 2 * l], v[3 + 2 * l]
+            if r == 0:
+                sr, si = g.mul(hr, yr), g.mul(hr, yi)
+                zr[l] = g.fma(sr, hi, yi)
+                zi[l] = g.fms(si, hi, yr)
+            else:
+                zr[l] = g.fma(zr[l], hr, yr)
+                zr[l] = g.fma(zr[l], hi, yi)
+                zi[l] = g.fma(zi[l], hr, yi)
+                zi[l] = g.fms(zi[l], hi, yr)
+    out = {}
+    for l in range(NL):
+        out['ad%d' % l] = g.add(ad[l], C['s2']) if MMSE else ad[l]
+        out['zr%d' % l], out['zi%d' % l] = zr[l], zi[l]
+    for (i, j), v in ar.items():
+        out['ar%d%d' % (i, j)], out['ai%d%d' % (i, j)] = v, ai[i, j]
+    return out
+
+
 def build_phase(NR, NL, MMSE, U, phase):
     """Two-phase kernels for many layers: 'A' = loads, Gram matrix and
     matched filter, results stored to the scratch buffer B (NA q registers
@@ -566,8 +645,9 @@ def build_phase(NR, NL, MMSE, U, phase):
     NA = len(keys)
     g = Dag('qf')
     for u in range(U):
-        if phase == 'A':
-            o = stage_a(g, NR, NL, MMSE, C, u, U, reload=NL >= 3)
+        if phase in ('A', 'A1'):
+            o = stage_a1(g, NR, NL, MMSE, C, u) if phase == 'A1' else \
+                stage_a(g, NR, NL, MMSE, C, u, U, reload=NL >= 3)
             for k, name in enumerate(keys):
                 g.store1('B', 16 * (u * NA + k), o[name])
         else:
@@ -575,6 +655,8 @@ def build_phase(NR, NL, MMSE, U, phase):
             stage_b(g, NR, NL, MMSE, C, u, ins)
     if phase == 'A':
         steps = [('Y%d' % r, 32 * U) for r in range(NR)] + [('H%d' % k, 32 * U) for k in range(NR * NL)]
+    elif phase == 'A1':
+        steps = [('P', 16 * planar_np(NR, NL) * U)]
     else:
         steps = [('X%d' % l, 32 * U) for l in range(NL)] + [('N%d' % l, 16 * U) for l in range(NL)]
     steps.append(('B', 16 * NA * U))
@@ -585,6 +667,9 @@ def build_phase(NR, NL, MMSE, U, phase):
         idx = lower(g.ops, b, uses, {}, True, steps, set())
         for j, i in tie_pairs(g.ops, {}):
             b.ops[idx[i]].after.add(idx[j])
+        for i, o in enumerate(g.ops):
+            for j in o.get('after', ()):
+                b.ops[idx[i]].after.add(idx[j])
         b.add(Op('subs', 'subs\t{d0}, {s0}, #1', ['CNT', 'nzcv'], ['CNT'], lat=3, alu=1))
         br = b.add(Op('b.ne', 'b.ne\t1b', [], ['nzcv'], lat=1, br=1, ooo=True))
         br.after = set(range(len(b.ops) - 1))
@@ -606,10 +691,14 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
         block, keys = build_kernel(NR, NL, MMSE, U, piped, st2)
     if phase == 'B':
         name = 'eq_a55_l%d_%s_b' % (NL, 'mmse' if MMSE else 'zf')
+    elif phase == 'A1':
+        name = 'eq_a55_%dx%d_%s_a' % (NR, NL, 'mmse' if MMSE else 'zf')
     else:
         name = 'eq_a55_%dx%d_%s' % (NR, NL, 'mmse' if MMSE and NL > 1 else 'zf') + \
             ('_' + phase.lower() if phase else '')
     consts = ['CS2', 'CABS', 'CREL'] + (['CONE'] if MMSE and NL > 1 else [])
+    if phase == 'A1':
+        consts = ['CS2'] if MMSE else []
     fixed = {'CNT': 'x1', 'nzcv': 'nzcv'}
     vfree = list(VALL)
     for c in consts:
@@ -619,7 +708,9 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
             return None
         for k in keys:
             fixed[k] = vfree.pop()
-    if phase == 'A':
+    if phase == 'A1':
+        ptrs = ['B', 'P']                       # x2, x3: buffer and planar inputs
+    elif phase == 'A':
         ptrs = ['B'] + ['Y%d' % r for r in range(NR)] + ['H%d' % k for k in range(NR * NL)]
     elif phase == 'B':
         ptrs = ['B'] + ['X%d' % l for l in range(NL)] + ['N%d' % l for l in range(NL)]
@@ -691,13 +782,16 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
     sh = {1: 0, 2: 1, 4: 2}[U]
     if sh:
         L.append('\tlsr\tw1, w1, #%d' % sh)
-    L.append('\tadd\tx16, x0, #%d' % OFF_S2)
-    L.append('\tld1r\t{%s.4s}, [x16]' % fixed['CS2'])
-    L.append('\tmov\tw16, #0x%x' % (D_ABS_BITS & 0xffff))
-    L.append('\tmovk\tw16, #0x%x, lsl #16' % (D_ABS_BITS >> 16))
-    L.append('\tdup\t%s.4s, w16' % fixed['CABS'])
-    L.append('\tmov\tw16, #0x%x' % D_REL_BITS)
-    L.append('\tdup\t%s.4s, w16' % fixed['CREL'])
+    if 'CS2' in fixed:
+        L.append('\tadd\tx16, x0, #%d' % OFF_S2)
+        L.append('\tld1r\t{%s.4s}, [x16]' % fixed['CS2'])
+    if 'CABS' in fixed:
+        L.append('\tmov\tw16, #0x%x' % (D_ABS_BITS & 0xffff))
+        L.append('\tmovk\tw16, #0x%x, lsl #16' % (D_ABS_BITS >> 16))
+        L.append('\tdup\t%s.4s, w16' % fixed['CABS'])
+    if 'CREL' in fixed:
+        L.append('\tmov\tw16, #0x%x' % D_REL_BITS)
+        L.append('\tdup\t%s.4s, w16' % fixed['CREL'])
     if 'CONE' in fixed:
         L.append('\tfmov\t%s.4s, #1.0' % fixed['CONE'])
     loads = [(fixed['Y%d' % r], OFF_Y + 8 * r) for r in range(NR) if 'Y%d' % r in fixed]
