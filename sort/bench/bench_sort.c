@@ -70,6 +70,56 @@ __attribute__((noinline)) static void polar_keep8(const int32_t *cand, uint8_t *
 }
 #endif
 
+/* cpu-fec's select_keep (polar_dec.c): keep8 for L = 4, 8, rank compares
+ * for L = 2, insertion into the L best otherwise */
+__attribute__((noinline)) static void polar_select(int32_t *cand, int nc, int L, uint8_t *keep)
+{
+    if (nc <= L) {
+        for (int j = 0; j < nc; j++)
+            keep[j] = 1;
+        return;
+    }
+    if (L == 2) {
+        int32_t k[4];
+        for (int j = 0; j < 4; j++)
+            k[j] = j < nc ? cand[j] << 6 | j : INT32_MAX;
+        int c01 = k[1] < k[0], c02 = k[2] < k[0], c03 = k[3] < k[0];
+        int c12 = k[2] < k[1], c13 = k[3] < k[1], c23 = k[3] < k[2];
+        keep[0] = c01 + c02 + c03 < 2;
+        keep[1] = 1 - c01 + c12 + c13 < 2;
+        keep[2] = 2 - c02 - c12 + c23 < 2;
+        keep[3] = 3 - c03 - c13 - c23 < 2;
+        return;
+    }
+#if DSP_ARM
+    if (L == 8 || L == 4) {
+        for (int j = nc; j < 16; j++)
+            cand[j] = (1 << 25) - 1;
+        polar_keep8(cand, keep, L);
+        return;
+    }
+#endif
+    int32_t tv[33];
+    int top[33], nt = 0;
+    for (int j = 0; j < nc; j++) {
+        int32_t c = cand[j];
+        if (nt == L && c >= tv[nt - 1])
+            continue;
+        int k = nt < L ? nt++ : nt - 1;
+        while (k > 0 && tv[k - 1] > c) {
+            top[k] = top[k - 1];
+            tv[k] = tv[k - 1];
+            k--;
+        }
+        top[k] = j;
+        tv[k] = c;
+    }
+    for (int j = 0; j < nc; j++)
+        keep[j] = 0;
+    for (int t = 0; t < nt; t++)
+        keep[top[t]] = 1;
+}
+
 static double now(void)
 {
     struct timespec t;
@@ -104,7 +154,7 @@ int main(int argc, char **argv)
         else if (strstr(op, "f32")) f32[i] = (float)(int32_t)w[i] * (1.0f / 65536);
         else i32[i] = (int32_t)w[i];
     }
-    if (!strcmp(op, "lbest") || !strcmp(op, "polar_keep8") || !strcmp(op, "lbest_order"))
+    if (!strcmp(op, "lbest") || !strcmp(op, "polar_keep8") || !strcmp(op, "lbest_order") || !strcmp(op, "polar_select"))
         for (size_t i = 0; i < total; i++)
             i32[i] = (int32_t)(w[i] % 200000);
     if (!strncmp(op, "bound", 5) || !strncmp(op, "btree", 5)) {
@@ -127,7 +177,7 @@ int main(int argc, char **argv)
         dsp_sort_i32(i32 + n, n, 0, tmp);
     }
     (void)dsp_sort_variant();          /* one-time CPU detection outside the region */
-    static const char *const names[] = {"sort_i32", "qs_i32", "radix_i32", "sort_f32", "sort_i32_desc", "sort_i64", "qs_i64", "sort_i16", "pairs_i32_u32", "argsort_i32", "topk_i32", "topk_f32", "topk_i16", "nth_i32", "median_f32", "lbest", "lbest_order", "polar_keep8", "argmax_i32", "argmax_i16", "argmax_f32", "peaks_f32", "count_f32", "bound", "bound_batch", "btree", "btree_batch", "merge_i32"};
+    static const char *const names[] = {"sort_i32", "qs_i32", "radix_i32", "sort_f32", "sort_i32_desc", "sort_i64", "qs_i64", "sort_i16", "pairs_i32_u32", "argsort_i32", "topk_i32", "topk_f32", "topk_i16", "nth_i32", "median_f32", "lbest", "lbest_order", "polar_keep8", "argmax_i32", "argmax_i16", "argmax_f32", "peaks_f32", "count_f32", "bound", "bound_batch", "btree", "btree_batch", "merge_i32", "polar_select"};
     int opc = -1;
     for (int i = 0; i < (int)(sizeof names / sizeof *names); i++)
         if (!strcmp(op, names[i]))
@@ -170,6 +220,7 @@ int main(int argc, char **argv)
     case 25: EACH sink += dsp_search_btree_lower_bound(tree, (int32_t)ix[r]); break;
     case 26: dsp_search_btree_lower_bound_batch(tree, (int32_t *)ix, reps, ix + reps); break;
     case 27: EACH dsp_sort_merge_i32(i32, n, i32 + n, n, (int32_t *)tmp); break;
+    case 28: EACH polar_select(i32 + r * n, (int)n, (int)L, keep); break;
     }
     trace_end();
     double t1 = now();
