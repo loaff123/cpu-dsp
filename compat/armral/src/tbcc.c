@@ -39,16 +39,22 @@ armral_status armral_tail_biting_convolutional_encode_block(const uint8_t *src, 
 {
     if (!src || !dst0 || !dst1 || !dst2 || k < 6)
         return ARMRAL_ARGUMENT_ERROR;
-    /* e = x[k-6..k-1] followed by x[0..k-1], packed, zero padded */
-    uint8_t *e = ac_scratch(0, (k + 6) / 8 + 32);
+    /* e = x[k-6..k-1] followed by x[0..k-1], packed: the input shifted
+     * right by 6 bits behind the six last bits */
+    uint8_t ebuf[512];
+    const uint32_t eb = (k + 6 + 7) / 8 + 16, sb = (k + 7) / 8;
+    uint8_t *e = eb <= sizeof ebuf ? ebuf : ac_scratch(0, eb);
     if (!e)
         return ARMRAL_FAIL;
-    const uint32_t eb = (k + 6 + 7) / 8 + 16;
-    memset(e, 0, eb);
+    unsigned t6 = 0;
     for (uint32_t j = 0; j < 6; j++)
-        if (ac_getbit(src, k - 6 + j))
-            e[j >> 3] |= (uint8_t)(0x80u >> j);
-    ac_copy_bits(e, 6, src, 0, k);
+        t6 = t6 << 1 | (unsigned)ac_getbit(src, k - 6 + j);
+    unsigned prev = t6;                  /* 6 bits not yet written */
+    for (uint32_t j = 0; j < eb; j++) {
+        unsigned cur = j < sb ? src[j] : 0;
+        e[j] = (uint8_t)(prev << 2 | cur >> 6);
+        prev = cur & 63;
+    }
     /* output bit i = XOR over taps d of x[i - d] = e[i + 6 - d]; tap d is
      * generator bit 6 - d (bit 6: the current input) */
     static const unsigned g[3] = {G0, G1, G2};

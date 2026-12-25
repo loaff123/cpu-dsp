@@ -118,21 +118,74 @@ armral_status armral_cmplx_matmul_ahb_f32(uint16_t m, uint16_t n, uint16_t k,
 }
 
 /* C = A A^H: row dot products, upper triangle mirrored, real diagonal. */
+/* C = A A^H, row dot products, upper triangle mirrored, real diagonal. */
+static void aah_dot(uint32_t m, uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_f32_t *c)
+{
+    for (uint32_t i = 0; i < m; i++)
+        for (uint32_t j = i; j < m; j++) {
+            const armral_cmplx_f32_t *x = a + (size_t)i * n, *y = a + (size_t)j * n;
+            float sr = 0, si = 0;
+            uint32_t t = 0;
+#if AC_NEON
+            float32x4_t vr = vdupq_n_f32(0), vi = vr;
+            for (; t + 4 <= n; t += 4) {
+                float32x4x2_t p = vld2q_f32((const float *)(x + t)), q = vld2q_f32((const float *)(y + t));
+                vr = vfmaq_f32(vfmaq_f32(vr, p.val[0], q.val[0]), p.val[1], q.val[1]);
+                vi = vfmsq_f32(vfmaq_f32(vi, p.val[1], q.val[0]), p.val[0], q.val[1]);
+            }
+            sr = vaddvq_f32(vr);
+            si = vaddvq_f32(vi);
+#endif
+            for (; t < n; t++) {
+                sr += x[t].re * y[t].re + x[t].im * y[t].im;
+                si += x[t].im * y[t].re - x[t].re * y[t].im;
+            }
+            if (i == j)
+                si = 0;
+            c[i * m + j] = (armral_cmplx_f32_t){sr, si};
+            c[j * m + i] = (armral_cmplx_f32_t){sr, -si};
+        }
+}
+
 armral_status armral_cmplx_matmul_aah_f32(uint16_t m, uint16_t n, const armral_cmplx_f32_t *p_src_a,
                                           armral_cmplx_f32_t *p_dst_c)
 {
-    /* A^H once into scratch, then the GEMM kernel; diagonal made real */
-    armral_cmplx_f32_t *ah = ac_scratch(1, sizeof(armral_cmplx_f32_t) * ((size_t)m * n + 4));
-    if (!ah)
-        return ARMRAL_FAIL;
-    for (uint32_t i = 0; i < m; i++)
-        for (uint32_t t = 0; t < n; t++) {
-            ah[(size_t)t * m + i].re = p_src_a[(size_t)i * n + t].re;
-            ah[(size_t)t * m + i].im = -p_src_a[(size_t)i * n + t].im;
+#if AC_NEON
+    if (m <= 4 && n >= 4) {
+        /* every row chunk loaded once; all m (m + 1) / 2 dot products at once */
+        float32x4_t ar[4], ai[4], cr[10], ci[10];
+        for (int p = 0; p < 10; p++)
+            cr[p] = ci[p] = vdupq_n_f32(0);
+        uint32_t t = 0;
+        for (; t + 4 <= n; t += 4) {
+            for (uint32_t i = 0; i < m; i++) {
+                float32x4x2_t v = vld2q_f32((const float *)(p_src_a + (size_t)i * n + t));
+                ar[i] = v.val[0];
+                ai[i] = v.val[1];
+            }
+            for (uint32_t i = 0, p = 0; i < m; i++)
+                for (uint32_t j = i; j < m; j++, p++) {
+                    cr[p] = vfmaq_f32(vfmaq_f32(cr[p], ar[i], ar[j]), ai[i], ai[j]);
+                    ci[p] = vfmsq_f32(vfmaq_f32(ci[p], ai[i], ar[j]), ar[i], ai[j]);
+                }
         }
-    ac_gemm_f32(m, m, n, p_src_a, n, 1, 0, ah, m, p_dst_c, m);
-    for (uint32_t i = 0; i < m; i++)
-        p_dst_c[i * m + i].im = 0;
+        for (uint32_t i = 0, p = 0; i < m; i++)
+            for (uint32_t j = i; j < m; j++, p++) {
+                float sr = vaddvq_f32(cr[p]), si = vaddvq_f32(ci[p]);
+                for (uint32_t u = t; u < n; u++) {
+                    armral_cmplx_f32_t x = p_src_a[(size_t)i * n + u], y = p_src_a[(size_t)j * n + u];
+                    sr += x.re * y.re + x.im * y.im;
+                    si += x.im * y.re - x.re * y.im;
+                }
+                if (i == j)
+                    si = 0;
+                p_dst_c[i * m + j] = (armral_cmplx_f32_t){sr, si};
+                p_dst_c[j * m + i] = (armral_cmplx_f32_t){sr, -si};
+            }
+        return ARMRAL_SUCCESS;
+    }
+#endif
+    aah_dot(m, n, p_src_a, p_dst_c);
     return ARMRAL_SUCCESS;
 }
 
