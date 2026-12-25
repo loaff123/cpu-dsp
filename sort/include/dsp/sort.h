@@ -84,7 +84,7 @@ void dsp_sort_argsort_f64(const double *key, uint32_t *idx, size_t n, unsigned f
 /* Top-k: the min(k, n) smallest (DSP_SORT_ASC) or largest (DSP_SORT_DESC)
  * elements of x, best first, ranked by (key, index): equal keys report the
  * lower index first. val and/or idx may be NULL. Returns min(k, n), or 0
- * if k > 32 and memory for 2k candidates cannot be allocated. x is not
+ * if k > 64 and memory for 2k candidates cannot be allocated. x is not
  * modified. */
 size_t dsp_sort_topk_i16(const int16_t *x, size_t n, size_t k, unsigned flags, int16_t *val, uint32_t *idx);
 size_t dsp_sort_topk_i32(const int32_t *x, size_t n, size_t k, unsigned flags, int32_t *val, uint32_t *idx);

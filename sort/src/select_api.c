@@ -76,14 +76,46 @@ static size_t topk(const void *x, size_t n, size_t k, int kind, unsigned flags, 
         return 0;
     int desc = flags & DSP_SORT_DESC;
     const struct dsp_kern *K = dsp_kern_get();
-    size_t cap = 2 * k < 64 ? 64 : 2 * k;
+    if (k <= 64) {
+        /* small k: the k best stay sorted; a candidate (rare once the
+         * threshold settles: about k ln(n/k) on random data) is inserted */
+        int64_t b[64];
+        for (size_t i = 0; i < k; i++)
+            b[i] = pack(rank_of(x, i, kind, desc), i);
+        K->sort64(b, k);
+        size_t pos = k;
+        int32_t t = (int32_t)(b[k - 1] >> 32);
+        while (pos < n && (pos = next_cand(K, x, n, pos, t, kind, desc)) < n) {
+            int32_t r = rank_of(x, pos, kind, desc);
+            if (r < t) {
+                int64_t v = pack(r, pos);
+                size_t j = k - 1;
+                while (j > 0 && b[j - 1] > v) {
+                    b[j] = b[j - 1];
+                    j--;
+                }
+                b[j] = v;
+                t = (int32_t)(b[k - 1] >> 32);
+            }
+            pos++;
+        }
+        for (size_t j = 0; j < k; j++) {
+            size_t i = (uint32_t)b[j];
+            if (idx)
+                idx[j] = (uint32_t)i;
+            if (val)
+                memcpy((char *)val + j * vb, (const char *)x + i * vb, vb);
+        }
+        return k;
+    }
+    size_t cap = 2 * k;
     if (cap > n)
         cap = n;
-    int64_t sb[64], *p = sb, *own = NULL;
-    if (cap > 64) {
+    int64_t *p, *own = NULL;
+    {
         own = malloc(cap * sizeof *p);
         if (!own)
-            return 0;                        /* k > 32 needs memory */
+            return 0;                        /* k > 64 needs memory */
         p = own;
     }
     struct cand c = {p, 0, cap, k};

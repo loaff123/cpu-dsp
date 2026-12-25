@@ -668,6 +668,7 @@ int main(int argc, char **argv)
             quick = 1;
         else
             only = argv[i];          /* a55, a78 or scalar: test one variant */
+    (void)only;
     }
 #ifdef PUBLIC_ONLY
     printf("variant %s\n", dsp_sort_variant());
