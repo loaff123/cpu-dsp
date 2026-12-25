@@ -179,3 +179,6 @@ endif()
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/sort/CMakeLists.txt AND NOT CPUDSP_NO_SORT)
   add_subdirectory(sort)   # sorting, selection and search library (sort/README.md)
 endif()
+if(NOT DEFINED CPUDSP_ARMRAL_COMPAT OR CPUDSP_ARMRAL_COMPAT)   # ArmRAL-compatible API
+  add_subdirectory(compat/armral)
+endif()
