@@ -24,7 +24,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   list(APPEND _modem_opts -mcpu=cortex-a55)
 endif()
 
-set(_modem_src src/modem.c src/demod_qam.c src/demod_apsk.c src/nr_const.c src/dvb_const.c)
+set(_modem_src src/modem.c src/demod_qam.c src/demod_qam_approx.c src/demod_apsk.c src/nr_const.c src/dvb_const.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   list(APPEND _modem_src src/map_neon.c)
 endif()

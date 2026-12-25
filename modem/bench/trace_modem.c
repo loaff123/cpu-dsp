@@ -71,6 +71,8 @@ int main(int argc, char **argv)
         else if (!strcmp(op, "cf32_i8")) dsp_demod_llr_cf32_i8(m, x, n, n0, NULL, l8);
         else if (!strcmp(op, "cf32_i16")) dsp_demod_llr_cf32_i16(m, x, n, n0, NULL, l16);
         else if (!strcmp(op, "cs16_i8")) dsp_demod_llr_cs16_i8(m, y, n, n0, NULL, l8);
+        else if (!strcmp(op, "cs16_i8_approx")) dsp_demod_llr_cs16_i8_approx(m, y, n, n0, NULL, l8);
+        else if (!strcmp(op, "cf32_i8_approx")) dsp_demod_llr_cf32_i8_approx(m, x, n, n0, NULL, l8);
         else if (!strcmp(op, "cs16_i16")) dsp_demod_llr_cs16_i16(m, y, n, n0, NULL, l16);
         else if (!strcmp(op, "cs16_i8_sinr")) dsp_demod_llr_cs16_i8(m, y, n, 0, sinr, l8);
         else if (!strcmp(op, "cf32_i8_sinr")) dsp_demod_llr_cf32_i8(m, x, n, 0, sinr, l8);

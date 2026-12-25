@@ -68,6 +68,10 @@ void dsp_qam_llr_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, fl
                       const float *sinr, void *llr, int out16);
 void dsp_qam_llr_cf32(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, float n0,
                       const float *sinr, void *llr, int out16);
+void dsp_qam_approx_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, float n0,
+                         const float *sinr, void *llr, int out16);
+void dsp_qam_approx_cf32(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, float n0,
+                         const float *sinr, void *llr, int out16);
 void dsp_apsk_llr_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, float n0,
                        const float *sinr, void *llr, int out16);
 void dsp_apsk_llr_cf32(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, float n0,
