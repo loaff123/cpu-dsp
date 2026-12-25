@@ -36,13 +36,29 @@ in and out (128-bit halves, bit i = x^i); k = x^(512 + 64 i) mod g as
 (pieces 0 of i = 0, 1), (pieces 1), (pieces 2), then the same for i = 2, 3.
 
 Usage: tools/gen_enc_a55.py > src/enc_a55.S
+       GEN_TARGET=a78 tools/gen_enc_a55.py > src/enc_a78.S
+
+The A55 kernels are scheduled with the issue rules measured on silicon
+(a55sched.HwMachine); GEN_TARGET=a78 emits the *_a78 variants for
+out-of-order cores with llvm-mca's A55 rules and paired stores (fewer
+instructions than the split loads the silicon rules prefer).
 """
+import os
 import random
 import sys
 
-from a55sched import Block, Op, finalize, fmt, improve, pair_stores, schedule, sim_cost
+import a55sched
+from a55sched import Block, Op, finalize, fmt, improve, load16_imm, pair_stores, schedule, sim_cost
 
 SEARCH = 400
+# Scheduled with the issue rules measured on silicon (a55sched.HwMachine);
+# GEN_MODEL=mca uses llvm-mca's A55 rules. With HW, 16-byte loads may be
+# split into LDR D + LDR X + INS (SPLIT, chosen per kernel by modelled
+# cycles), accesses at arbitrary byte offsets are marked unaligned (they
+# block issue), and stores are not paired (STP Q costs two STR Q).
+TARGET = os.environ.get("GEN_TARGET", "a55")   # a78: out-of-order variants *_a78
+HW = a55sched.HW = TARGET == 'a55' and os.environ.get("GEN_MODEL", "hw") == 'hw'
+SPLIT = False
 
 
 def build(b, NV, p2, p1, p0):
@@ -68,21 +84,20 @@ def build(b, NV, p2, p1, p0):
         for j in range(NV):
             s = b.add(Op('str', 'str\tq{s0n}, [{s1}, #%d]' % (16 * j), [], ['A%d' % j, 'O'],
                          lat=1, st=1, ooo=True))
+            s.blk = int(HW)         # row offsets are byte offsets
             use(s, 'O')
     if p1:
         # edge i + 1: loads through TW, TK (computed one iteration earlier)
         for j in range(NV):
             for nm, off in (('L', 0), ('M', 1)):
-                ld = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % (16 * j + off), ['%s%d' % (nm, j)],
-                              ['TW'], lat=3, ld=1))
-                if off:
-                    ld.fmt = 'ldur\tq{d0n}, [{s0}, #%d]' % (16 * j + off)
-                ld.redef = '%s%d' % (nm, j)
-                use(ld, 'TW')
+                for ld in load16_imm(b, '%s%d' % (nm, j), 'TW', 16 * j + off, SPLIT, int(HW),
+                                     redef='%s%d' % (nm, j), unscaled=off == 1):
+                    if ld.ld:
+                        use(ld, 'TW')
         for k in range(2):
-            ld = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % (16 * k), ['K%d' % k], ['TK'], lat=3, ld=1))
-            ld.redef = 'K%d' % k
-            use(ld, 'TK')
+            for ld in load16_imm(b, 'K%d' % k, 'TK', 16 * k, SPLIT, redef='K%d' % k):
+                if ld.ld:
+                    use(ld, 'TK')
         o = b.add(Op('mov', 'mov\t{d0}, {s0}', ['O'], ['ON'], lat=3, alu=1))
         o.redef = 'O'
         use(o, 'ON')
@@ -142,6 +157,17 @@ def gen_loop(name, build, fixed, vpool, xpool, pre, comment, seed, nreg='x2'):
             raise RuntimeError('schedule failed: ' + name)
         return best
 
+    global SPLIT
+    pick = None
+    for sp in ((False, True) if HW else (False,)):
+        SPLIT = sp
+        try:
+            c = best_of('body', 60, True)[0]
+        except RuntimeError:
+            continue
+        if pick is None or c < pick[0]:
+            pick = (c, sp)
+    SPLIT = pick[1]
     pro = best_of('pro', 40, False)
     body = best_of('body', 200, True)
     epi = best_of('epi', 40, False)
@@ -151,11 +177,14 @@ def gen_loop(name, build, fixed, vpool, xpool, pre, comment, seed, nreg='x2'):
     epi = improve(epi[1], 1, rng, SEARCH * len(epi[1]) // 4)
     L = ['\t.p2align\t4', '\t.globl\t%s' % name, '\t.hidden\t%s' % name,
          '\t.type\t%s, %%function' % name,
-         '%s:\t// %.1f cycles per %s (model)' % (name, body[0], comment)]
+         '%s:\t// %.1f cycles per %s (%s model%s)' % (name, body[0], comment,
+                                                    'silicon' if HW else 'llvm-mca',
+                                                    ', split loads' if SPLIT else '')]
     L += pre
     L += [fmt(o, reg) for o, reg, _ in pro[1]]
     L += ['\tsubs\t%s, %s, #1' % (nreg, nreg), '\tb.eq\t2f', '1:']
-    L += pair_stores([fmt(o, reg) for o, reg, _ in body[1]])
+    body_l = [fmt(o, reg) for o, reg, _ in body[1]]
+    L += body_l if HW else pair_stores(body_l)   # STP Q costs two STR Q on silicon
     L.append('2:')
     L += [fmt(o, reg) for o, reg, _ in epi[1]]
     L += ['\tret', '\t.size\t%s, .-%s' % (name, name)]
@@ -182,7 +211,7 @@ def gen(NV):
     pre += ['\tldr\tw5, [x1]', '\tubfx\tx10, x5, #3, #15', '\tubfiz\tx11, x5, #5, #3',
             '\tadd\tx8, x0, x10', '\tadd\tx9, x4, x11', '\tadd\tx7, x3, x5, lsr #18',
             '\tldr\tw5, [x1, #4]', '\tadd\tx1, x1, #8']
-    return gen_loop('enc_a55_nv%d' % NV,
+    return gen_loop('enc_%s_nv%d' % (TARGET, NV),
                     lambda b, kind: build(b, NV, kind != 'pro', kind != 'epi', kind != 'epi'),
                     fixed, VREGS[k:], ['x%d' % r for r in range(10, 18)], pre, 'edge', NV)
 
@@ -224,9 +253,9 @@ def build_pack(b, kind, copy):
             o.redef = 'CP'
     if kind != 'epi':
         for k in range(8):
-            o = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % (16 * k), ['L%d' % k], ['IN'], lat=3, ld=1))
-            o.redef = 'L%d' % k
-            use(o, 'IN')
+            for o in load16_imm(b, 'L%d' % k, 'IN', 16 * k, SPLIT, redef='L%d' % k):
+                if o.ld:
+                    use(o, 'IN')
         o = b.add(Op('add', 'add\t{d0}, {s0}, #128', ['IN'], ['IN'], lat=3, alu=1))
         o.redef = 'IN'
     return uses_old
@@ -237,7 +266,7 @@ def gen_pack(copy):
     for k in range(8):
         fixed['L%d' % k] = VREGS[k]
     vpool = [v for v in VREGS if v not in fixed.values()]
-    name = 'pack_a55_copy' if copy else 'pack_a55'
+    name = ('pack_%s_copy' if copy else 'pack_%s') % TARGET
     pre = ['\tadr\tx9, 3f', '\tldr\tq16, [x9]']
     L, c = gen_loop(name, lambda b, kind: build_pack(b, kind, copy), fixed, vpool,
                     ['x%d' % r for r in range(10, 18)], pre, '128 bytes', 10 + copy, nreg='x1')
@@ -268,9 +297,9 @@ def build_unpack(b, kind):
         o = b.add(Op('add', 'add\t{d0}, {s0}, #128', ['OUT'], ['OUT'], lat=3, alu=1))
         o.redef = 'OUT'
     if kind != 'epi':
-        o = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}]', ['S'], ['IN'], lat=3, ld=1))
-        o.redef = 'S'
-        use(o, 'IN')
+        for o in load16_imm(b, 'S', 'IN', 0, SPLIT, redef='S'):
+            if o.ld:
+                use(o, 'IN')
         o = b.add(Op('add', 'add\t{d0}, {s0}, #16', ['IN'], ['IN'], lat=3, alu=1))
         o.redef = 'IN'
     return uses_old
@@ -286,7 +315,7 @@ def gen_unpack():
            '\tadd\tv19.16b, v18.16b, v24.16b', '\tadd\tv20.16b, v19.16b, v24.16b',
            '\tadd\tv21.16b, v20.16b, v24.16b', '\tadd\tv22.16b, v21.16b, v24.16b',
            '\tadd\tv23.16b, v22.16b, v24.16b']
-    L, c = gen_loop('unpack_a55', build_unpack, fixed, vpool, ['x%d' % r for r in range(10, 18)],
+    L, c = gen_loop('unpack_%s' % TARGET, build_unpack, fixed, vpool, ['x%d' % r for r in range(10, 18)],
                     pre, '128 bytes', 20, nreg='x1')
     L.insert(-1, '\t.p2align\t4')
     L.insert(-1, '3:\t.byte\t128, 64, 32, 16, 8, 4, 2, 1, 128, 64, 32, 16, 8, 4, 2, 1')
@@ -342,8 +371,9 @@ def build_fold(b, kind):
     if kind != 'epi':
         # next blocks: raw loads, reversed into C regs
         for k, nm in enumerate(('AC1', 'AC0', 'BC1', 'BC0')):
-            o = b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % (16 * k), ['r%dv' % k], ['IN'], lat=3, ld=1))
-            use(o, 'IN')
+            for o in load16_imm(b, 'r%dv' % k, 'IN', 16 * k, SPLIT):
+                if o.ld:
+                    use(o, 'IN')
             o = b.add(Op('tbl', 'tbl\t{d0}.16b, {{{s0}.16b}}, {s1}.16b', [nm], ['r%dv' % k, 'RV'],
                          lat=4, fp=2))
             o.redef = nm
@@ -363,7 +393,7 @@ def gen_fold():
            '\tstp\td14, d15, [sp, #48]', '\tldp\tq0, q1, [x2]', '\tldp\tq2, q3, [x2, #32]', '\tadr\tx9, 3f', '\tldr\tq4, [x9]',
            '\tmovi\tv5.16b, #0', '\tldp\tq16, q17, [x3]', '\tldp\tq18, q19, [x3, #32]',
            '\tldp\tq20, q21, [x3, #64]']
-    L, c = gen_loop('bch_fold_a55', build_fold, fixed, vpool, ['x%d' % r for r in range(10, 18)],
+    L, c = gen_loop('bch_fold_%s' % TARGET, build_fold, fixed, vpool, ['x%d' % r for r in range(10, 18)],
                     pre, '64 bytes', 30, nreg='x1')
     # the epilogue folds the last loaded pair; store the state
     i = L.index('\tret')
@@ -375,9 +405,12 @@ def gen_fold():
 
 
 def main():
-    out = ['// Generated by tools/gen_enc_a55.py; do not edit.',
+    out = ['// Generated by tools/gen_enc_a55.py%s; do not edit.' % (' (GEN_TARGET=a78)' if TARGET == 'a78' else ''),
            '// LDPC encoder circulant accumulation (packed bits) for AArch64, scheduled',
-           '// for the Cortex-A55. See the generator for the interface.',
+           '// for the %s. See the generator for the interface.' % (
+               'Cortex-A55 (issue rules measured on silicon)' if HW else
+               'out-of-order cores (llvm-mca A55 rules, paired stores)' if TARGET == 'a78' else
+               'Cortex-A55 (llvm-mca rules)'),
            '#if defined(__aarch64__) && !defined(NR5G_NO_SIMD)',
            '\t.text']
     for NV in (1, 2, 3):

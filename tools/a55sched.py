@@ -664,3 +664,30 @@ def pair_stores(lines):
             used |= {i, j}
             break
     return [x for x in L if x is not None]
+
+
+def load16_imm(b, d, base, off, split, blk=0, tag=None, redef=None, after=(), unscaled=False):
+    """16-byte load of value d from [base, #off]: LDR Q, or with split
+    LDR D + LDR X + INS (on silicon LDR Q holds the load pipe and blocks
+    ASIMD issue for two cycles; the three parts each pair with an ASIMD
+    op). redef: d is a fixed (loop-carried) value. Returns the ops added;
+    the last defines d."""
+    tag = tag or d
+    sfx = 'ur' if unscaled or off % 8 else 'r'
+    if not split:
+        q = 'ldur' if unscaled or off % 16 else 'ldr'
+        o = b.add(Op('ldr', q + '\tq{d0n}, [{s0}, #%d]' % off, [d], [base], lat=5 if HW else 3, ld=1))
+        o.blk = 2 * blk
+        o.after |= set(after)
+        o.redef = redef
+        return [o]
+    lo = d if redef else 'lo' + tag
+    l = b.add(Op('ldr', 'ld%s\td{d0n}, [{s0}, #%d]' % (sfx, off), [lo], [base], lat=4, ld=1))
+    l.after |= set(after)
+    l.redef = redef
+    h = b.add(Op('ldr', 'ld%s\t{d0}, [{s0}, #%d]' % (sfx, off + 8), ['th' + tag], [base], lat=3, ld=1))
+    h.after |= set(after) | {len(b.ops) - 2}
+    l.blk = h.blk = blk
+    o = b.add(Op('ins', 'ins\t{d0}.d[1], {s1}', [d], [lo, 'th' + tag], lat=2, alu=1))
+    o.tied = redef is None
+    return [l, h, o]

@@ -32,7 +32,8 @@ add_library(nr5g_core OBJECT
   src/dvb_tables.c src/dvb.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
   enable_language(ASM)
-  target_sources(nr5g_core PRIVATE src/ldpc_dec_a55.S src/ldpc_dec_a78.S src/lte_turbo_a55.S src/enc_a55.S)
+  target_sources(nr5g_core PRIVATE src/ldpc_dec_a55.S src/ldpc_dec_a78.S src/lte_turbo_a55.S
+                     src/lte_turbo_a78.S src/enc_a55.S src/enc_a78.S)
 endif()
 option(CPUFEC_SVE "aarch64: add SVE kernels (256/512-bit), chosen at run time" ON)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CPUFEC_SVE)
@@ -137,7 +138,7 @@ endforeach()
 # AArch64: run the decoders once more with each kernel family forced
 # (CPUFEC_CORE, see src/core.c); results must not change.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-  foreach(t test_ldpc test_dvb test_vectors)
+  foreach(t test_ldpc test_dvb test_vectors test_turbo test_misc)
     foreach(c little big)
       add_test(NAME ${t}_${c} COMMAND ${t} ${CMAKE_SOURCE_DIR}/test/vectors)
       set_tests_properties(${t}_${c} PROPERTIES ENVIRONMENT CPUFEC_CORE=${c})
