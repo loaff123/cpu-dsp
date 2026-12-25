@@ -41,7 +41,7 @@ _XREG = re.compile(r'\b[xw](\d+|zr)\b|\bsp\b')
 _ACC = ('fmla', 'fmls', 'mla', 'mls', 'smlal', 'umlal', 'smlsl', 'umlsl', 'sqdmlal', 'sqdmlsl',
         'sqrdmlah', 'sqrdmlsh', 'bsl', 'bit', 'bif', 'ins', 'ssra', 'usra', 'srsra', 'ursra', 'sadalp',
         'uadalp', 'saba', 'uaba', 'sabal', 'uabal', 'sdot', 'udot', 'tbx', 'sli', 'sri', 'fcmla',
-        'sqshrn2', 'sqrshrn2', 'xtn2', 'sqxtn2', 'shrn2', 'rshrn2', 'uzp', 'movk')
+        'sqshrn2', 'sqrshrn2', 'xtn2', 'sqxtn2', 'shrn2', 'rshrn2', 'movk')
 
 
 class _Op:
