@@ -1,0 +1,55 @@
+family       case                                         insns c/A | A55 cyc cpu-dsp/ArmRAL | A78 cyc cpu-dsp/ArmRAL |  N1 cyc cpu-dsp/ArmRAL
+LDPC         ldpc_encode_block BG1 Z=384                   0.16 |     14101/136487    9.68x |      7437/51523     6.93x |      4456/29615     6.65x
+LDPC         ldpc_rate_matching E=25344 QPSK               0.14 |    162720/872026    5.36x |     60013/825783    13.76x |     31323/516790    16.50x
+LDPC         ldpc_rate_recovery E=25344 QPSK               0.02 |     16295/469975    28.84x |      8872/198476    22.37x |      4972/98543     19.82x
+LDPC         ldpc_decode_block BG2 Z=128, 2 iterations     0.44 |    155751/416024    2.67x |     60441/170940    2.83x |     47456/115070    2.42x
+Polar        polar_encode_block N=512                      1.69 |       371/105       0.28x |       126/98        0.78x |        82/66        0.80x
+Polar        polar_decode_block N=512 K=164 L=8            1.64 |    257511/155304    0.60x |     89287/58798     0.66x |     54885/35920     0.65x
+Polar        polar_rate_matching N=512 E=432 i_bil         0.64 |     28204/33380     1.18x |     12824/12574     0.98x |      5933/7494      1.26x
+Polar        polar_rate_recovery N=512 E=432 i_bil         1.09 |     10053/9253      0.92x |      2976/3140      1.06x |      1826/1720      0.94x
+Turbo        turbo_encode_block K=6144                     0.72 |    122007/195888    1.61x |     56161/238300    4.24x |     40501/66146     1.63x
+Turbo        turbo_decode_block K=1024, 2 iterations       0.44 |    108013/268132    2.48x |     46537/200453    4.31x |     41229/98582     2.39x
+Turbo        turbo_rate_matching K=6144 E=18444            0.24 |    320985/1145633   3.57x |    114621/605525    5.28x |     72728/278964    3.84x
+Turbo        turbo_rate_recovery K=6144 E=18444            1.52 |   1258786/1194117   0.95x |    370618/1094052   2.95x |    201643/345557    1.71x
+TBCC         tail_biting_conv_encode K=120                21.81 |      4049/168       0.04x |      1201/70        0.06x |       860/45        0.05x
+TBCC         tail_biting_conv_decode K=120, 2 passes       0.06 |     16053/245099    15.27x |      8403/113300    13.48x |      5392/101334    18.79x
+Vector       cmplx_vecmul_i16 n=1024                       1.38 |      5269/5019      0.95x |      1698/1443      0.85x |      1262/1240      0.98x
+Vector       cmplx_vecdot_i16 n=1024                       0.76 |      4547/7729      1.70x |      1461/2096      1.43x |      2080/4375      2.10x
+Vector       cmplx_vecdot_i16_32bit n=1024                 1.51 |      3441/3396      0.99x |      1210/1087      0.90x |      1067/1063      1.00x
+Vector       cmplx_vecmul_f32 n=1024                       1.76 |      7957/7451      0.94x |      2847/2591      0.91x |      1303/1299      1.00x
+Vector       cmplx_vecdot_f32 n=1024                       1.43 |      4265/5162      1.21x |      1895/1932      1.02x |      1052/1051      1.00x
+Matrix       cmplx_mat_mult_4x4_f32                        1.56 |       217/219       1.01x |       132/108       0.82x |        83/68        0.82x
+Matrix       cmplx_matmul_f32 8x8x8                        1.38 |      1439/1824      1.27x |       757/734       0.97x |       425/430       1.01x
+Matrix       cmplx_matmul_f32 16x16x16                     1.50 |      9695/12756     1.32x |      5485/5202      0.95x |      2973/3015      1.01x
+Matrix       cmplx_matmul_i16 8x8x8                        0.89 |      4002/3572      0.89x |      1121/1699      1.52x |       955/1526      1.60x
+Matrix       cmplx_matmul_i16_32bit 8x8x8                  1.38 |      3190/1403      0.44x |       802/590       0.74x |       759/585       0.77x
+Matrix       cmplx_matmul_aah_f32 4x64                     1.24 |      4040/1372      0.34x |      1359/1156      0.85x |      1079/814       0.75x
+Matrix       cmplx_matmul_ahb_f32 4x16x64                  0.66 |      8457/13926     1.65x |      5130/5341      1.04x |      2888/3966      1.37x
+Matrix       cmplx_mat_vec_mult_batch_f32 12x4 4x4         1.38 |      5828/3392      0.58x |      1925/1556      0.81x |      1356/784       0.58x
+Matrix       cmplx_mat_vec_mult_batch_i16 12x4 4x4         3.40 |     15765/5564      0.35x |      5668/1806      0.32x |      4351/1783      0.41x
+Inverse      hermitian_mat_inverse_f32 4x4                 7.25 |      1037/243       0.23x |       430/296       0.69x |       360/140       0.39x
+Inverse      hermitian_mat_inverse_f32 8x8                 8.88 |     12450/2097      0.17x |      3895/1119      0.29x |      2211/634       0.29x
+Inverse      hermitian_mat_inverse_f32 16x16               5.46 |     72768/15966     0.22x |     23466/7178      0.31x |     13144/4351      0.33x
+Inverse      mat_inverse_f32 4x4                           3.38 |       842/260       0.31x |       371/332       0.89x |       326/148       0.45x
+Inverse      hermitian_mat_inverse_batch_f32 48x 4x4       2.74 |     17218/4460      0.26x |      9168/4529      0.49x |      5415/2382      0.44x
+Inverse      pseudo_inverse_direct_f32 4x32                2.00 |      5727/2715      0.47x |      2122/1510      0.71x |      1451/1000      0.69x
+Solve        solve_4x4_f32 96 subcarriers                  1.33 |      7323/3868      0.53x |      3079/2730      0.89x |      2331/1707      0.73x
+SVD          svd_cf32 16x8 with vectors                    0.77 |     77630/93885     1.21x |     39566/37218     0.94x |     21634/24483     1.13x
+Sequence     seq_generator 10000 bits                      0.48 |      1662/3880      2.33x |       679/2245      3.31x |       688/1697      2.47x
+Sequence     scramble_code_block 10000 bits                1.55 |       759/523       0.69x |       412/336       0.82x |       173/170       0.98x
+Modem        modulation 256QAM 1200 symbols                1.60 |     13280/6046      0.46x |      4833/2421      0.50x |      1825/1665      0.91x
+Modem        demodulation 16QAM 1200 symbols               2.42 |     12056/4856      0.40x |      3338/1988      0.60x |      1536/1229      0.80x
+Correlation  corr_coeff_i16 n=1024                        18.37 |     80578/5805      0.07x |     27660/2775      0.10x |     17404/2654      0.15x
+FIR          fir_filter_cf32 1024 x 32 taps                0.90 |     43550/106059    2.44x |     36529/57179     1.57x |     19137/52821     2.76x
+FIR          fir_filter_cf32_decimate_2 1024 x 32          1.39 |     84884/50109     0.59x |     31283/27235     0.87x |     29496/24297     0.82x
+FIR          fir_filter_cs16 1024 x 16 taps                1.47 |     58004/28743     0.50x |     16469/16562     1.01x |     16671/16553     0.99x
+Fronthaul    block_float_compr_9bit 273 PRB                1.00 |     11189/14513     1.30x |      5355/6262      1.17x |      5025/5290      1.05x
+Fronthaul    block_float_decompr_9bit 273 PRB              0.67 |      6731/9849      1.46x |      4708/4396      0.93x |      1956/3292      1.68x
+Fronthaul    block_float_compr_14bit 273 PRB               1.32 |     15024/13332     0.89x |      8981/9804      1.09x |      7259/4877      0.67x
+Fronthaul    mu_law_compr_8bit 273 PRB                     0.81 |     15761/21350     1.35x |      9835/10561     1.07x |      7510/7677      1.02x
+Fronthaul    mu_law_decompr_8bit 273 PRB                   1.01 |     16972/18585     1.10x |      8521/9720      1.14x |      7542/7934      1.05x
+Fronthaul    block_scaling_compr_8bit 273 PRB              7.91 |    118038/19947     0.17x |     30383/7103      0.23x |     24165/4437      0.18x
+FFT          fft_execute_cf32 n=1024                       0.64 |     11309/36875     3.26x |     13591/15553     1.14x |      6177/8305      1.34x
+FFT          fft_execute_cf32 n=1200                       0.71 |     15759/48306     3.07x |     17094/19757     1.16x |      8627/11006     1.28x
+FFT          fft_execute_cs16 n=2048                       0.62 |     31890/94222     2.95x |     31038/39858     1.28x |     16738/20910     1.25x
+FFT          fft_execute_cf32 n=4096                       0.67 |     50918/167170    3.28x |     63915/71592     1.12x |     29096/37984     1.31x
