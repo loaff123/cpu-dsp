@@ -129,6 +129,21 @@ int main(void)
     st = dsp_filt_stats_cf32(y, 300);
     CHECK(fabs(sqrt(st.power) - 0.25) < 0.03, "agc rms %f", sqrt(st.power));
 
+    /* After silence a full attack must reach the new gain, even when
+     * subtracting it from the old gain rounds back to the old gain. */
+    for (int n = 1; n <= 4; n++) {
+        float silence[2] = {0, 0};
+        dsp_filt_agc_init(&agc, 0.25f, 1, 1, 1.0f / 65536, 1024);
+        dsp_filt_agc_cf32(&agc, silence, y, 1);
+        for (int i = 0; i < n; i++) {
+            x[2 * i] = 0;
+            x[2 * i + 1] = -16384;
+        }
+        dsp_filt_agc_cf32(&agc, x, y, n);
+        CHECK(agc.gain == 1.0f / 65536, "agc gain %g n=%d", agc.gain, n);
+        CHECK(y[2 * n - 1] == -0.25f, "agc endpoint %g n=%d", y[2 * n - 1], n);
+    }
+
     printf("%s\n", g_fail ? "test_fe: FAILED" : "test_fe: OK");
     return g_fail != 0;
 }
