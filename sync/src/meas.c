@@ -9,6 +9,15 @@
 #include <math.h>
 #include "sync_internal.h"
 
+static inline void ref_channel(const float *y, const float *x, size_t k, float *hr, float *hi)
+{
+    float yr = y[2 * k], yi = y[2 * k + 1], xr = x[2 * k], xi = x[2 * k + 1];
+    float e = xr * xr + xi * xi;
+    e = e > 0 ? 1.f / e : 0.f;
+    *hr = (yr * xr + yi * xi) * e;
+    *hi = (yi * xr - yr * xi) * e;
+}
+
 int dsp_sync_meas_ref(const float *y, const float *x, int n, int win, const float *sym, int nsc,
                       struct dsp_sync_meas *m)
 {
@@ -17,16 +26,12 @@ int dsp_sync_meas_ref(const float *y, const float *x, int n, int win, const floa
     if (win > n) win = n;
     double sp = 0, np = 0;
     int cnt = 0;
-    for (int b = 0; b + win <= n; b += win, cnt++) {
+    for (int b = 0; b <= n - win; b += win, cnt++) {
         double ar = 0, ai = 0;
         float hr[64], hi[64];
         int w = win > 64 ? 64 : win;
         for (int k = 0; k < w; k++) {
-            float yr = y[2 * (b + k)], yi = y[2 * (b + k) + 1], xr = x[2 * (b + k)], xi = x[2 * (b + k) + 1];
-            float e = xr * xr + xi * xi;
-            e = e > 0 ? 1.f / e : 0.f;
-            hr[k] = (yr * xr + yi * xi) * e;
-            hi[k] = (yi * xr - yr * xi) * e;
+            ref_channel(y, x, b + k, &hr[k], &hi[k]);
             ar += hr[k];
             ai += hi[k];
         }
@@ -34,9 +39,19 @@ int dsp_sync_meas_ref(const float *y, const float *x, int n, int win, const floa
         ai /= w;
         double res = 0;
         for (int k = 0; k < w; k++) res += (hr[k] - ar) * (hr[k] - ar) + (hi[k] - ai) * (hi[k] - ai);
-        double nk = res / (w - 1);
+        /* Extend the mean and residual sum beyond the scratch buffer
+         * with Welford's update, without allocating for long windows. */
+        for (int k = w; k < win; k++) {
+            float r, i;
+            ref_channel(y, x, b + k, &r, &i);
+            double dr = r - ar, di = i - ai;
+            ar += dr / (k + 1);
+            ai += di / (k + 1);
+            res += dr * (r - ar) + di * (i - ai);
+        }
+        double nk = res / (win - 1);
         np += nk;
-        sp += ar * ar + ai * ai - nk / w;
+        sp += ar * ar + ai * ai - nk / win;
     }
     m->noise = (float)(np / cnt);
     m->rsrp = (float)fmax(sp / cnt, 0.0);
