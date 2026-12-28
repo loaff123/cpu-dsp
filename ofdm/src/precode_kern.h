@@ -13,11 +13,11 @@
 #if OFDM_NEON
 
 /* 128-bit loads. On the Cortex-A55 (measured, cpu-dsp issue #9) LDR Q
- * holds the load pipe for two cycles during which no ASIMD op issues,
- * while LDR D + LDR X + INS pair behind ASIMD ops for free; the A55 build
- * (PRECODE_SPLIT_LOADS) loads that way. The empty asm keeps the high half
- * in a general register so that GCC does not fold it back into LDR Q or
- * an LD1 lane load. */
+ * holds the load pipe for two cycles with no ASIMD issue, while LDR D +
+ * LDR X + INS pair behind ASIMD ops; but GCC emits the three back to back
+ * instead of behind ASIMD ops, and the split form measured slower under
+ * HwMachine (cf32 4x4 32.7 vs 28.7 cycles/RE), so compiled kernels keep
+ * LDR Q. PRECODE_SPLIT_LOADS is left for experiments. */
 #ifdef PRECODE_SPLIT_LOADS
 static inline __attribute__((always_inline)) uint64x2_t ld_split(const void *p)
 {

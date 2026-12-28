@@ -153,11 +153,13 @@ void dsp_ofdm_precode_cs16(const dsp_cs16_t *const *x, unsigned n_layers, dsp_cs
             int16_t *ys[MAXP];
             for (unsigned l = 0; l < n_layers; l++) xs[l] = (const int16_t *)(x[l] + i);
             for (unsigned p = 0; p < n_ports; p++) ys[p] = (int16_t *)(y[p] + i);
-            /* The -mtune=cortex-a78 build of this kernel is also the faster
-             * one in the A55 model (12.2 vs 13.4 cycles/RE at 4x4), so it
-             * is used on both core types. */
-            (void)tune;
-            ofdm_precode_cs16_a78(xs, n_layers, ys, n_ports, wv, n8);
+            /* HwMachine (measured A55 rules): the A55 build is faster for
+             * 1 layer (4.19 vs 4.57 cycles/RE at 1x2), equal at 2x2, and the
+             * A78 build for 3-4 layers (14.45 vs 14.95 at 4x4). */
+            if (tune == OFDM_TUNE_A78 || n_layers >= 3)
+                ofdm_precode_cs16_a78(xs, n_layers, ys, n_ports, wv, n8);
+            else
+                ofdm_precode_cs16_a55(xs, n_layers, ys, n_ports, wv, n8);
         }
 #endif
         precode16_scalar(x, n_layers, y, n_ports, wg, i + n8, e);
