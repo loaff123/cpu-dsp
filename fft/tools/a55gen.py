@@ -510,8 +510,20 @@ def _unplace(mrt, ii, t, o):  # noqa
 
 # ---------------------------------------------------------------- registers
 
-if MODEL == 'hw':
-    _slot_ok, _place, _unplace = _slot_ok_hw, _place_hw, _unplace_hw
+_slot_ok_mca, _place_mca, _unplace_mca = _slot_ok, _place, _unplace
+
+
+def set_model(m):
+    """'hw' (HwMachine rules) or 'mca' (llvm-mca's cortex-a55 rules)"""
+    global MODEL, _slot_ok, _place, _unplace
+    MODEL = m
+    if m == 'hw':
+        _slot_ok, _place, _unplace = _slot_ok_hw, _place_hw, _unplace_hw
+    else:
+        _slot_ok, _place, _unplace = _slot_ok_mca, _place_mca, _unplace_mca
+
+
+set_model(MODEL)
 
 
 def allocate(k, vpool, max_unroll=3):

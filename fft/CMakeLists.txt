@@ -29,7 +29,7 @@ set(_fft_src src/fft_plan.c src/fft_scalar.c)
 # portable build without the NEON engines
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND NOT CMAKE_C_FLAGS MATCHES "NO_SIMD")
   enable_language(ASM)
-  list(APPEND _fft_src src/fft_neon_f32.c src/fft_neon_s16.c src/fft_neon_real.c src/fft_a55.S)
+  list(APPEND _fft_src src/fft_neon_f32.c src/fft_neon_s16.c src/fft_neon_real.c src/fft_kset.c src/fft_a55.S)
 endif()
 
 add_library(dsp_fft_core OBJECT ${_fft_src})

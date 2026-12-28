@@ -59,12 +59,13 @@ typedef enum {
 
 typedef enum { DSP_FFT_FORWARD = -1, DSP_FFT_INVERSE = 1 } dsp_fft_dir;
 
-/* Which kernels a plan uses on AArch64 (ignored elsewhere), fixed per plan.
- * AUTO = A55: assembly scheduled for the in-order Cortex-A55, also the
- * best choice on big cores; use it for threads that migrate between A55
- * and A78 cores. A78: radix-8 passes, a few percent faster on Cortex-A78
- * class cores, slower on the A55; float results differ from AUTO in the
- * last bits (Q15 power-of-two results do not). docs/api.md has numbers. */
+/* Which kernels run on AArch64 (ignored elsewhere). There are two sets of
+ * generated assembly with identical arithmetic (identical results): one
+ * scheduled for the in-order Cortex-A55 as measured on silicon, one with
+ * fewer instructions for out-of-order cores. AUTO picks per call by the
+ * core the thread is running on (sched_getcpu and the cores' MIDR read at
+ * plan creation), so a migration between A55 and A78 cores changes speed,
+ * never results. A55/A78 force one set. */
 typedef enum {
     DSP_FFT_CORE_AUTO = 0,
     DSP_FFT_CORE_A55 = 1,   /* in-order, one 128-bit NEON pipe */
@@ -72,6 +73,9 @@ typedef enum {
 } dsp_fft_core;
 
 /* dsp_fft_opts.flags */
+#define DSP_FFT_RADIX8 2           /* float powers of two: radix-8 passes in compiler-scheduled
+                                      NEON (a few % faster on A78-class cores, slower on the
+                                      A55; rounds differently from the default plan) */
 #define DSP_FFT_FLOAT_INTERNAL 1   /* cs16/rs16 powers of two: compute in float and round
                                       once (about 80 dB SQNR at any level, the speed of
                                       cf32) instead of the Q15 engine (per-level
@@ -80,7 +84,7 @@ typedef enum {
 typedef struct {
     int shift;          /* cs16/rs16: total right shift 0..log2 n; -1 = default */
     dsp_fft_core core;  /* kernel selection, default AUTO */
-    int flags;          /* DSP_FFT_FLOAT_INTERNAL; 0 = default */
+    int flags;          /* DSP_FFT_FLOAT_INTERNAL, DSP_FFT_RADIX8; 0 = default */
 } dsp_fft_opts;
 
 typedef struct dsp_fft_plan dsp_fft_plan;
