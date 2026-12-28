@@ -107,11 +107,27 @@ static void corr4_neon(const int8_t *re, const int8_t *im, const int8_t *c, int 
 }
 #endif
 
+#ifdef SYNC_NEON
+/* generated for the A55 rules measured on silicon (src/dvbs2_a55.S): needs
+ * re, im 16-byte aligned and nlag a multiple of 16 */
+void sync_dvb_corr4_g7_a55(const int8_t *re, const int8_t *im, const int8_t *c, long nlag, int32_t *oR,
+                           int32_t *oI);
+void sync_dvb_corr4_g8_a55(const int8_t *re, const int8_t *im, const int8_t *c, long nlag, int32_t *oR,
+                           int32_t *oI);
+#endif
+
 static void corr4(const int8_t *re, const int8_t *im, const int8_t *c, int G, long nlag,
                   int32_t *oR, int32_t *oI)
 {
 #ifdef SYNC_NEON
-    if (sync_impl() != DSP_SYNC_IMPL_GENERIC) { corr4_neon(re, im, c, G, nlag, oR, oI); return; }
+    enum dsp_sync_impl im_ = sync_impl();
+    if (im_ == DSP_SYNC_IMPL_A55 && !(((uintptr_t)re | (uintptr_t)im) & 15) && (G == 7 || G == 8)) {
+        long n16 = (nlag + 15) & ~15L;
+        if (G == 7) sync_dvb_corr4_g7_a55(re, im, c, n16, oR, oI);
+        else sync_dvb_corr4_g8_a55(re, im, c, n16, oR, oI);
+        return;
+    }
+    if (im_ != DSP_SYNC_IMPL_GENERIC) { corr4_neon(re, im, c, G, nlag, oR, oI); return; }
 #endif
     corr4_c(re, im, c, G, nlag, oR, oI);
 }
@@ -195,14 +211,15 @@ long dsp_sync_dvbs2_frame_sync(const float *x, long n, float *metric,
     float P = dsp_sync_power_cf32(x, n);   /* |d| ~ P */
     float g = P > 0 ? 28.f / P : 1.f;
     long cap = DV_CHUNK + 96 + 32;
-    int8_t *buf = malloc(4 * cap + 4 * (cap / 2 + 32));
-    int32_t *acc = malloc(sizeof(int32_t) * 6 * (DV_CHUNK + 32));
+    int8_t *buf = aligned_alloc(16, 4 * cap + 4 * (cap / 2 + 32) + 16);
+    int32_t *acc = aligned_alloc(16, sizeof(int32_t) * 6 * (DV_CHUNK + 32));
     int32_t *E1 = malloc(sizeof(int32_t) * 2 * (cap + 4));
     float *mm = malloc(sizeof(float) * (DV_CHUNK + 16));
     if (!buf || !acc || !E1 || !mm) { free(buf); free(acc); free(E1); free(mm); return -1; }
     int32_t *E2 = E1 + cap + 4;
     int8_t *dr = buf, *di = buf + cap, *pr[2], *pi[2];
-    pr[0] = buf + 2 * cap;
+    /* planes at 16-byte boundary + 3, so the PLSC taps (plane + 13) are aligned */
+    pr[0] = buf + 2 * cap + 3;
     pi[0] = pr[0] + cap / 2 + 32;
     pr[1] = pi[0] + cap / 2 + 32;
     pi[1] = pr[1] + cap / 2 + 32;
