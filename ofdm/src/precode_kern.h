@@ -12,6 +12,28 @@
 
 #if OFDM_NEON
 
+/* 128-bit loads. On the Cortex-A55 (measured, cpu-dsp issue #9) LDR Q
+ * holds the load pipe for two cycles during which no ASIMD op issues,
+ * while LDR D + LDR X + INS pair behind ASIMD ops for free; the A55 build
+ * (PRECODE_SPLIT_LOADS) loads that way. The empty asm keeps the high half
+ * in a general register so that GCC does not fold it back into LDR Q or
+ * an LD1 lane load. */
+#ifdef PRECODE_SPLIT_LOADS
+static inline __attribute__((always_inline)) uint64x2_t ld_split(const void *p)
+{
+    uint64_t hi;
+    memcpy(&hi, (const uint8_t *)p + 8, 8);
+    __asm__("" : "+r"(hi));
+    uint64x1_t lo = vld1_u64((const uint64_t *)p);
+    return vsetq_lane_u64(hi, vcombine_u64(lo, vcreate_u64(0)), 1);
+}
+#define LDQF(p) vreinterpretq_f32_u64(ld_split(p))
+#define LDQS(p) vreinterpretq_s16_u64(ld_split(p))
+#else
+#define LDQF(p) vld1q_f32(p)
+#define LDQS(p) vld1q_s16(p)
+#endif
+
 /* W row p as weight vectors: lanes (wr0, wi0, wr1, wi1) for layers 0-1 and
  * (wr2, wi2, wr3, wi3) for layers 2-3. */
 #define WLO(w, p, L) vld1q_f32((const float *)((w) + (size_t)(p) * (((L) + 1) & ~1u)))
@@ -48,7 +70,7 @@ PK(group)(const float *const *x, float *const *y, const dsp_cf32_t *w, size_t n,
         float32x4_t xv[4][2], xs[4][2], acc[4][2];
         for (unsigned l = 0; l < L; l++)
             for (unsigned u = 0; u < U; u++) {
-                xv[l][u] = vld1q_f32(xp[l] + 2 * i + 4 * u);
+                xv[l][u] = LDQF(xp[l] + 2 * i + 4 * u);
                 xs[l][u] = vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(vrev64q_f32(xv[l][u])), sg));
             }
         for (unsigned q = 0; q < NP; q++)
@@ -101,22 +123,29 @@ void PK(precode_cf32)(const float *const *x, unsigned L, float *const *y, unsign
 void PK(scale_cf32)(const float *x, float *y, dsp_cf32_t w, size_t n) OFDM_HIDDEN;
 void PK(scale_cf32)(const float *x, float *y, dsp_cf32_t w, size_t n)
 {
-    float32x4_t wr = vdupq_n_f32(w.re), wi = vdupq_n_f32(w.im);
+    /* w x = a x + B rev64(x), B = (-b, b, -b, b); 8 samples per step */
+    const float32x4_t a = vdupq_n_f32(w.re);
+    const float bb_[4] = {-w.im, w.im, -w.im, w.im};
+    const float32x4_t bv = vld1q_f32(bb_);
     size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        float32x4x2_t a = vld2q_f32(x + 2 * i), b = vld2q_f32(x + 2 * i + 8), o, q;
-        o.val[0] = vfmsq_f32(vmulq_f32(a.val[0], wr), a.val[1], wi);
-        o.val[1] = vfmaq_f32(vmulq_f32(a.val[1], wr), a.val[0], wi);
-        q.val[0] = vfmsq_f32(vmulq_f32(b.val[0], wr), b.val[1], wi);
-        q.val[1] = vfmaq_f32(vmulq_f32(b.val[1], wr), b.val[0], wi);
-        vst2q_f32(y + 2 * i, o);
-        vst2q_f32(y + 2 * i + 8, q);
+        float32x4_t x0 = LDQF(x + 2 * i), x1 = LDQF(x + 2 * i + 4);
+        float32x4_t x2 = LDQF(x + 2 * i + 8), x3 = LDQF(x + 2 * i + 12);
+        float32x4_t y0 = vfmaq_f32(vmulq_f32(x0, a), vrev64q_f32(x0), bv);
+        float32x4_t y1 = vfmaq_f32(vmulq_f32(x1, a), vrev64q_f32(x1), bv);
+        float32x4_t y2 = vfmaq_f32(vmulq_f32(x2, a), vrev64q_f32(x2), bv);
+        float32x4_t y3 = vfmaq_f32(vmulq_f32(x3, a), vrev64q_f32(x3), bv);
+        vst1q_f32(y + 2 * i, y0); vst1q_f32(y + 2 * i + 4, y1);
+        vst1q_f32(y + 2 * i + 8, y2); vst1q_f32(y + 2 * i + 12, y3);
     }
-    for (; i + 4 <= n; i += 4) {
-        float32x4x2_t a = vld2q_f32(x + 2 * i), o;
-        o.val[0] = vfmsq_f32(vmulq_f32(a.val[0], wr), a.val[1], wi);
-        o.val[1] = vfmaq_f32(vmulq_f32(a.val[1], wr), a.val[0], wi);
-        vst2q_f32(y + 2 * i, o);
+    for (; i + 2 <= n; i += 2) {
+        float32x4_t x0 = LDQF(x + 2 * i);
+        vst1q_f32(y + 2 * i, vfmaq_f32(vmulq_f32(x0, a), vrev64q_f32(x0), bv));
+    }
+    for (; i < n; i++) {               /* n is a multiple of 4 here; kept for safety */
+        float xr = x[2 * i], xi = x[2 * i + 1];
+        y[2 * i] = xr * w.re - xi * w.im;
+        y[2 * i + 1] = xi * w.re + xr * w.im;
     }
 }
 
@@ -148,7 +177,7 @@ PK(group16)(const int16_t *const *x, int16_t *const *y, const int16x8_t *wv, siz
         int16x8_t xv[4][2], xs[4][2], acc[4][2];
         for (unsigned l = 0; l < L; l++)
             for (unsigned u = 0; u < U; u++) {
-                xv[l][u] = vld1q_s16(xp[l] + 2 * i + 8 * u);
+                xv[l][u] = LDQS(xp[l] + 2 * i + 8 * u);
                 int16x8_t r = vrev32q_s16(xv[l][u]);
                 xs[l][u] = vbslq_s16(ev, vqnegq_s16(r), r);
             }
@@ -195,7 +224,7 @@ PK(group16b)(const int16_t *const *x, int16_t *const *y, const int16x8_t *wv, si
     for (size_t i = 0; i < n; i += 4) {
         int16x8_t xv[4], xr[4];
         for (unsigned l = 0; l < L; l++) {
-            xv[l] = vld1q_s16(xp[l] + 2 * i);
+            xv[l] = LDQS(xp[l] + 2 * i);
             xr[l] = vrev32q_s16(xv[l]);
         }
         for (unsigned q = 0; q < NP; q++) {

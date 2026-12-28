@@ -18,7 +18,33 @@ import subprocess
 import sys
 import tempfile
 
-CPUS = {'a55': 'cortex-a55', 'a78': 'cortex-a78', 'n1': 'neoverse-n1'}
+CPUS = {'a55': 'cortex-a55', 'a78': 'cortex-a78', 'n1': 'neoverse-n1', 'hw': None}
+# 'hw': Cortex-A55 under the issue rules measured on silicon (tools/a55sched.py
+# HwMachine via sort/tools/hw_a55.py), latencies from llvm-mca's A55 model.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'sort', 'tools'))
+
+
+def hw(body):
+    import hw_a55
+    with tempfile.TemporaryDirectory(dir=os.environ.get('OFDM_TRACE_DIR')) as td:
+        src = os.path.join(td, 't.s')
+        with open(src, 'w') as f:
+            f.write('.Lt:\n' + '\n'.join(body) + '\n')
+        r = subprocess.run(['llvm-mca', '-mtriple=aarch64', '-mcpu=cortex-a55', '-iterations=1',
+                            '-mattr=+aes', '-all-views=false', '-instruction-info', src],
+                           capture_output=True, text=True)
+    lat, on = [], False
+    for ln in r.stdout.splitlines():
+        if 'Instructions:' in ln:
+            on = True
+            continue
+        if on:
+            p = ln.split()
+            if len(p) >= 3 and p[0].isdigit():
+                lat.append(int(p[1]))
+    if len(lat) != len(body):
+        return None
+    return hw_a55.cycles(body, lat)
 
 
 def disassemble(binary):
@@ -100,7 +126,7 @@ def mca(body, cpu):
 
 def main():
     argv = sys.argv[1:]
-    skip, cpus, units = 0, ['a55', 'a78'], None
+    skip, cpus, units = 0, ['a55', 'hw', 'a78', 'n1'], None
     while argv and argv[0].startswith('--'):
         if argv[0] == '--skip':
             skip = int(argv[1]); argv = argv[2:]
@@ -116,7 +142,7 @@ def main():
     body = [ins[pc] for pc in seq if pc in ins]
     out = ['instructions %d' % len(body)]
     for c in cpus:
-        cyc = mca(body, CPUS[c])
+        cyc = hw(body) if c == 'hw' else mca(body, CPUS[c])
         s = '%s %s cycles' % (c, cyc)
         if units and cyc:
             s += ' (%.4f per unit)' % (cyc / units)

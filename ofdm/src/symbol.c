@@ -73,21 +73,20 @@ dsp_cf32_t dsp_ofdm_phase_comp(uint64_t f0_hz, unsigned mu, int extended, unsign
 }
 
 /* ---- grid <-> FFT bins ---------------------------------------------------- */
-/* y[i] = w * x[i] */
-static void cmul_cf32(const dsp_cf32_t *x, dsp_cf32_t w, dsp_cf32_t *y, size_t n)
+/* y[i] = w * x[i]; split: 128-bit loads as LDR D + LDR X + INS (A55) */
+static inline __attribute__((always_inline)) void
+cmul_cf32_k(const dsp_cf32_t *x, dsp_cf32_t w, dsp_cf32_t *y, size_t n, const int split)
 {
-    if (w.re == 1.0f && w.im == 0.0f) { memmove(y, x, n * sizeof *y); return; }
     size_t i = 0;
 #if OFDM_NEON
     /* w x = a x + B rev64(x), B = (-b, b, -b, b): the sign sits in the
-     * weight vector, two FP ops per vector; 8 samples per step so that the
-     * in-order A55 has independent work behind each 4-cycle FMUL. */
+     * weight vector, two FP ops per vector; 8 samples per step. */
     const float32x4_t a = vdupq_n_f32(w.re);
     const float bb_[4] = {-w.im, w.im, -w.im, w.im};
     const float32x4_t bv = vld1q_f32(bb_);
+#define LD_(p) (split ? vreinterpretq_f32_u64(ofdm_ld_split(p)) : vld1q_f32((const float *)(p)))
     for (; i + 8 <= n; i += 8) {
-        float32x4_t x0 = vld1q_f32((const float *)(x + i)), x1 = vld1q_f32((const float *)(x + i + 2));
-        float32x4_t x2 = vld1q_f32((const float *)(x + i + 4)), x3 = vld1q_f32((const float *)(x + i + 6));
+        float32x4_t x0 = LD_(x + i), x1 = LD_(x + i + 2), x2 = LD_(x + i + 4), x3 = LD_(x + i + 6);
         float32x4_t r0 = vrev64q_f32(x0), r1 = vrev64q_f32(x1), r2 = vrev64q_f32(x2), r3 = vrev64q_f32(x3);
         float32x4_t y0 = vmulq_f32(x0, a), y1 = vmulq_f32(x1, a), y2 = vmulq_f32(x2, a), y3 = vmulq_f32(x3, a);
         y0 = vfmaq_f32(y0, r0, bv); y1 = vfmaq_f32(y1, r1, bv);
@@ -95,12 +94,20 @@ static void cmul_cf32(const dsp_cf32_t *x, dsp_cf32_t w, dsp_cf32_t *y, size_t n
         vst1q_f32((float *)(y + i), y0); vst1q_f32((float *)(y + i + 2), y1);
         vst1q_f32((float *)(y + i + 4), y2); vst1q_f32((float *)(y + i + 6), y3);
     }
+#undef LD_
 #endif
+    (void)split;
     for (; i < n; i++) {
         dsp_cf32_t v = x[i];
         y[i].re = v.re * w.re - v.im * w.im;
         y[i].im = v.im * w.re + v.re * w.im;
     }
+}
+static void cmul_cf32(const dsp_cf32_t *x, dsp_cf32_t w, dsp_cf32_t *y, size_t n)
+{
+    if (w.re == 1.0f && w.im == 0.0f) { memmove(y, x, n * sizeof *y); return; }
+    if (OFDM_NEON && ofdm_tune() == OFDM_TUNE_A55) cmul_cf32_k(x, w, y, n, 1);
+    else cmul_cf32_k(x, w, y, n, 0);
 }
 
 /* Q15: (x * w) with rounding, SQRDMULH/SQRDMLAH semantics (identical in
@@ -112,16 +119,16 @@ static inline int16_t q15_rdmlah(int16_t acc, int16_t a, int16_t b)
     return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 }
 
-static void cmul_cs16(const dsp_cs16_t *x, dsp_cs16_t w, dsp_cs16_t *y, size_t n)
+static inline __attribute__((always_inline)) void
+cmul_cs16_k(const dsp_cs16_t *x, dsp_cs16_t w, dsp_cs16_t *y, size_t n, const int split)
 {
-    if (w.re == 32767 && w.im == 0) { memmove(y, x, n * sizeof *y); return; }
     size_t i = 0;
 #if OFDM_NEON
     static const uint16_t ev_[8] = {0xffff, 0, 0xffff, 0, 0xffff, 0, 0xffff, 0};
     const uint16x8_t ev = vld1q_u16(ev_);
     const int16x8_t a = vdupq_n_s16(w.re), b = vdupq_n_s16(w.im);
     for (; i + 4 <= n; i += 4) {
-        int16x8_t v = vld1q_s16((const int16_t *)(x + i));
+        int16x8_t v = split ? vreinterpretq_s16_u64(ofdm_ld_split(x + i)) : vld1q_s16((const int16_t *)(x + i));
         int16x8_t r = vrev32q_s16(v);
         int16x8_t s = vbslq_s16(ev, vqnegq_s16(r), r);
         int16x8_t t = vqrdmlahq_s16(vdupq_n_s16(0), v, a);
@@ -134,6 +141,13 @@ static void cmul_cs16(const dsp_cs16_t *x, dsp_cs16_t w, dsp_cs16_t *y, size_t n
         y[i].re = q15_rdmlah(q15_rdmlah(0, v.re, w.re), ni, w.im);
         y[i].im = q15_rdmlah(q15_rdmlah(0, v.im, w.re), v.re, w.im);
     }
+    (void)split;
+}
+static void cmul_cs16(const dsp_cs16_t *x, dsp_cs16_t w, dsp_cs16_t *y, size_t n)
+{
+    if (w.re == 32767 && w.im == 0) { memmove(y, x, n * sizeof *y); return; }
+    if (OFDM_NEON && ofdm_tune() == OFDM_TUNE_A55) cmul_cs16_k(x, w, y, n, 1);
+    else cmul_cs16_k(x, w, y, n, 0);
 }
 
 /* Grid subcarrier k (0 .. n_sc-1, lowest first) sits at frequency
