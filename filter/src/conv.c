@@ -23,7 +23,7 @@ static inline int32_t f2i_sat(float v, int32_t lo, int32_t hi)
 
 /* The NEON loops below do 16 complex samples per iteration, written phase
  * by phase (loads, widen, convert, store) so the in-order A55 overlaps
- * them; 16-byte loads are split (filt_ld128). */
+ * them. */
 void dsp_filt_cs16_to_cf32(const int16_t *in, float *out, size_t n, float scale)
 {
     size_t i = 0;
