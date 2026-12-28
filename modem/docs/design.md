@@ -205,6 +205,113 @@ A78 model (two wide pipes hide its shorter dependency chains better).
 For APSK no NEON reference exists; 16APSK costs about three times QPSK,
 the folded 32-point shapes about 3x 16APSK, 256APSK about 15x.
 
+## A55-scheduled QAM kernels and the approximate mode (2026-12-27)
+
+The Cortex-A55 numbers above came from llvm-mca's A55 model, which a
+measurement on silicon (cpu-dsp #9) showed to be wrong in several rules.
+`tools/a55sched.py`'s `HwMachine` holds the measured issue rules; the
+kernels below are scheduled against it and every table here gives both
+the HwMachine and the llvm-mca estimate.
+
+**Generated kernels.** `tools/gen_qam_a55.py` writes `src/qam_a55.S`: the
+cs16 -> int8 square-QAM demappers (block noise variance, scale exponent
+0, i.e. f < 1, the normal case) for QPSK..256QAM, exact and approximate.
+Each kernel is the same instruction sequence as the NEON C kernel (so it
+is bit-identical to the C model; `test_modem` checks it under qemu), built
+as an a55sched DAG and scheduled for HwMachine: 16-byte loads split into
+LDR D + LDR X + INS (which pair behind ASIMD ops where LDR Q blocks two
+cycles), U = 1-4 blocks of 8 symbols per iteration, list scheduling plus
+annealing. The C entry points run whole iterations through it and the
+rest through the NEON C kernels; per-symbol SINR, int16 output, e > 0 and
+1024QAM keep the C kernels. Loop bodies, HwMachine cycles per symbol:
+
+| | QPSK | 16QAM | 64QAM | 256QAM |
+|---|---|---|---|---|
+| exact | 1.12 | 3.41 | 6.69 | 10.38 |
+| approximate | - | 2.12 | 3.44 | 5.00 |
+
+**Approximate mode.** `dsp_demod_llr_*_approx` computes the slope-1
+"simplified max-log" LLRs (plane 0: f y; plane k: -f (|z_(k-1)| -
+2^(m-k) d)): one absolute difference, one subtraction and one multiply
+per plane, the formula ArmRAL uses. It is exact on each plane's segment
+around its decision boundaries and smaller in magnitude beyond (never a
+different sign, never larger: `test_modem` checks both). Error against
+exact max-log at the same scale (`bler_modem acc`, int8 LSB, mean / max
+/ share off by more than 1): 16QAM at 10 dB 4.26 / 48 / 24%, 64QAM at 16
+dB 9.29 / 55 / 41%, 256QAM at 22 dB 9.68 / 55 / 40%, 1024QAM at 28 dB
+8.93 / 55 / 36%; about zero near the top of each range (the large LLRs
+are saturated either way). These are the same numbers as ArmRAL's
+demodulator, as expected from the same formula.
+
+BLER with cpu-fec's LDPC decoder, same 1000 frames and noise per point
+(`docs/bler_approx_x86.txt`):
+
+| case | SNR dB | exact cs16 | float max-log | approx cs16 |
+|---|---|---|---|---|
+| 16QAM R=658/1024 | 8.5 / 8.6 / 8.7 | 0.834 / 0.541 / 0.212 | 0.834 / 0.548 / 0.207 | 0.845 / 0.545 / 0.207 |
+| 64QAM R=772/1024 | 15.4 / 15.5 / 15.6 | 0.709 / 0.394 / 0.165 | 0.701 / 0.405 / 0.167 | 0.695 / 0.393 / 0.167 |
+| 256QAM R=682/1024 | 18.3 / 18.4 / 18.5 | 0.835 / 0.590 / 0.309 | 0.818 / 0.596 / 0.307 | 0.827 / 0.590 / 0.302 |
+| 256QAM HARQ rv0 16.5 + rv2 17.5 dB | | 0.000 | 0.000 | 0.000 |
+
+Unchanged within the statistics: with min-sum decoding the large LLRs
+that the approximation shrinks are clipped by the decoder anyway. The
+exact mode remains the default; the approximation is for users who trade
+LLR fidelity (log-MAP turbo, LLR-magnitude based combining or scheduling)
+for speed.
+
+**Against ArmRAL**, traced the same way (one call of 1024 symbols,
+including set-up; `tools/compare_armral.py`): HwMachine A55, and llvm-mca
+A55 / A78 / Neoverse N1 (LLVM 21's A78 model is the A57 one; N1 as an
+A78-class cross-check):
+
+| operation | scheme | this library: HW A55 | llvm-mca A55 / A78 / N1 | ArmRAL: HW A55 | llvm-mca A55 / A78 / N1 |
+|---|---|---|---|---|---|
+| demap exact | qpsk | 1.65 | 2.01 / 1.15 / 0.85 | 2.94 | 2.69 / 0.78 / 0.41 |
+| demap approx | qpsk | 1.66 | 2.02 / 1.15 / 0.86 | 2.94 | 2.69 / 0.78 / 0.41 |
+| demap exact | 16qam | 4.08 | 5.07 / 2.20 / 2.12 | 4.07 | 4.07 / 1.66 / 1.03 |
+| demap approx | 16qam | 2.83 | 3.68 / 1.71 / 1.50 | 4.07 | 4.07 / 1.66 / 1.03 |
+| demap exact | 64qam | 7.64 | 8.96 / 4.60 / 4.01 | 4.83 | 5.44 / 2.55 / 1.65 |
+| demap approx | 64qam | 4.28 | 5.11 / 2.49 / 2.24 | 4.83 | 5.44 / 2.55 / 1.65 |
+| demap exact | 256qam | 11.00 | 12.08 / 6.61 / 5.89 | 7.21 | 7.45 / 3.20 / 2.40 |
+| demap approx | 256qam | 5.69 | 5.97 / 3.09 / 3.09 | 7.21 | 7.45 / 3.20 / 2.40 |
+| map | qpsk | 1.39 | 1.41 / 0.88 / 0.56 | 1.63 | 1.63 / 0.84 / 0.52 |
+| map | 16qam | 3.28 | 3.35 / 2.46 / 1.36 | 5.55 | 5.56 / 2.02 / 0.76 |
+| map | 64qam | 4.29 | 4.27 / 2.94 / 1.28 | 6.83 | 6.58 / 2.28 / 1.27 |
+| map | 256qam | 4.03 | 4.02 / 2.89 / 1.25 | 5.06 | 5.06 / 2.03 / 1.39 |
+
+- **A55 (measured rules):** the approximate mode beats ArmRAL at 16, 64
+  and 256QAM (2.83 / 4.28 / 5.69 against 4.07 / 4.83 / 7.21); the exact
+  mode beats it at QPSK, ties at 16QAM and stays 1.6x behind at 64 and
+  256QAM, where exact max-log needs about 10 ASIMD instructions per
+  slope plane against ArmRAL's 2 (no schedule can make up for that on a
+  core issuing one ASIMD op per cycle). Mapping is faster than ArmRAL for
+  all orders.
+- **A78 / N1 (llvm-mca):** the approximate mode is level with ArmRAL on
+  the A78 model and 1.3-1.5x behind on N1; the exact mode 1.3-2.5x
+  behind. ArmRAL's loops have fewer instructions (no -128 clamp, MOV that
+  renaming removes); the A55-scheduled assembly and the NEON C kernels
+  are within 15% of each other on these models (the C kernels are
+  slightly better for the approximate mode: 1.51 / 2.27 / 3.06 on the A78
+  model), so there is no run-time selection.
+- The traced numbers include about 450 instructions of per-call set-up
+  (dispatch, scale, the constant table, saving d8-d15); the loop bodies
+  alone are the table above.
+
+**Rules this relies on that are not measured yet** (asked in cpu-dsp
+#11): the cost of ST2/ST3/ST4 of 2-4 q registers (assumed: as many STR Q;
+llvm-mca says 4 cycles each), the latencies of SQRDMULH, SQDMULH, MLA,
+MLS, SQXTN/SQXTN2, SABD, SQABS, BSL and INS (llvm-mca's numbers, INS 2 in
+the generator), and alignment: the split loads assume the input is 8-byte
+aligned and the stores that the output is 16-byte aligned (unaligned
+accesses block issue, #9).
+
+**Tried and rejected:** scalar table mapping (a byte to two 16QAM
+symbols or one 256-point symbol, three bytes to four 6-bit labels, as
+ArmRAL does): N1 16QAM 1.36 -> 0.79 cycles/symbol, but the A55 got slower
+(3.28 -> 4.57, load-to-load latency), so the NEON mapper stays; SABA
+instead of SQABS + SQSUB in the C approximate kernel: no change on any
+model.
+
 ## Cortex-A55 and Cortex-A78: one build
 
 GCC with `-mcpu=cortex-a55`, except the APSK kernels, which use
@@ -242,8 +349,7 @@ is no run-time selection: nothing to go wrong under big.LITTLE migration.
 
 ## Not done
 
-- Generated, A55-scheduled assembly (cpu-fec's a55sched.py): the A55 model
-  runs the QAM kernels at 0.7-0.8 IPC; the instruction bound is 25-35%
-  lower.
+- A55-scheduled assembly for the APSK kernels and for the int16 / per-
+  symbol SINR variants (the QAM cs16 -> int8 ones are done, see above).
 - pi/2-BPSK mapping is scalar; mapping beyond 16 points goes through a
   table load per symbol (NEON label extraction).

@@ -122,6 +122,13 @@ of a double-precision max-log demapper; the cs16 paths compute in int16
 lanes and are within about 1 LSB, more at SNRs far above the scheme's
 operating point (see design.md).
 
+Approximate variants, `dsp_demod_llr_{cf32,cs16}_{i8,i16}_approx`: the
+slope-1 simplified max-log for 16QAM and up (other schemes are demapped
+exactly). Faster (2.83 / 4.28 / 5.69 against 4.08 / 7.64 / 11.0 cycles
+per symbol for 16/64/256QAM on the A55), same signs, smaller magnitudes
+away from the decision boundaries; no BLER change with cpu-fec's LDPC
+decoder (design.md).
+
 Descrambling: `c` is the scrambling sequence c(n) (TS 38.211 5.2.1,
 36.211 7.2) packed MSB first, bit k for LLR k; the LLR of bit k is negated
 where c(k) = 1. Generate c(n) with the OFDM library's Gold-sequence
