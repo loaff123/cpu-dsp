@@ -37,7 +37,10 @@ import eqsched as _es  # noqa: E402
 QLOAD = os.environ.get('EQ_QLOAD', 'dxi' if _es.HW else 'q')
 SET = 'a55' if _es.HW else 'lq'      # kernel set: eq_a55.S / eq_lq.S
 PREFIX = 'eq_%s_' % SET
-POLISH = int(os.environ.get('EQ_POLISH', '1500'))   # llvm-mca-evaluated moves per kernel
+POLISH = int(os.environ.get('EQ_POLISH', '1500'))
+STAGGER = float(os.environ.get('EQ_STAGGER', '0.4'))
+ZSPLIT = int(os.environ.get('EQ_ZSPLIT', '0'))
+CHV = 32        # RE vectors per chunk of the two-phase path (eq_mimo.c CHV)   # phase A: matched-filter layers in the Gram pass   # two-vector phase-B kernels   # llvm-mca-evaluated moves per kernel
 
 
 def mca_cycles(lines, iters=10):
@@ -615,10 +618,25 @@ def stage_a1(g, NR, NL, MMSE, C, u, direct=False):
         return vals
 
     ad, ar, ai = [None] * NL, {}, {}
+    zr, zi = [None] * NL, [None] * NL
+    Z1 = min(ZSPLIT, NL)      # matched filter of layers 0..Z1-1 in the Gram pass
+
+    def zacc(l, r, hr, hi, yr, yi):
+        if r == 0:
+            sr, si = g.mul(hr, yr), g.mul(hr, yi)
+            zr[l] = g.fma(sr, hi, yi)
+            zi[l] = g.fms(si, hi, yr)
+        else:
+            zr[l] = g.fma(zr[l], hr, yr)
+            zr[l] = g.fma(zr[l], hi, yi)
+            zi[l] = g.fma(zi[l], hr, yi)
+            zi[l] = g.fms(zi[l], hi, yr)
+
     for r in range(NR):
-        v = row([q for l in range(NL) for q in (hre(r, l), hre(r, l) + 1)])
-        hr = [v[2 * l] for l in range(NL)]
-        hi = [v[2 * l + 1] for l in range(NL)]
+        v = row(([2 * r, 2 * r + 1] if Z1 else []) + [q for l in range(NL) for q in (hre(r, l), hre(r, l) + 1)])
+        o = 2 if Z1 else 0
+        hr = [v[o + 2 * l] for l in range(NL)]
+        hi = [v[o + 2 * l + 1] for l in range(NL)]
         for i in range(NL):
             if r == 0:
                 d = g.mul(hr[i], hr[i])
@@ -636,21 +654,14 @@ def stage_a1(g, NR, NL, MMSE, C, u, direct=False):
                     ar[i, j] = g.fma(ar[i, j], hi[i], hi[j])
                     ai[i, j] = g.fma(ai[i, j], hr[i], hi[j])
                     ai[i, j] = g.fms(ai[i, j], hi[i], hr[j])
-    zr, zi = [None] * NL, [None] * NL
+        for l in range(Z1):
+            zacc(l, r, hr[l], hi[l], v[0], v[1])
     for r in range(NR):
-        v = row([2 * r, 2 * r + 1] + [q for l in range(NL) for q in (hre(r, l), hre(r, l) + 1)])
-        yr, yi = v[0], v[1]
-        for l in range(NL):
-            hr, hi = v[2 + 2 * l], v[3 + 2 * l]
-            if r == 0:
-                sr, si = g.mul(hr, yr), g.mul(hr, yi)
-                zr[l] = g.fma(sr, hi, yi)
-                zi[l] = g.fms(si, hi, yr)
-            else:
-                zr[l] = g.fma(zr[l], hr, yr)
-                zr[l] = g.fma(zr[l], hi, yi)
-                zi[l] = g.fma(zi[l], hr, yi)
-                zi[l] = g.fms(zi[l], hi, yr)
+        if Z1 >= NL:
+            break
+        v = row([2 * r, 2 * r + 1] + [q for l in range(Z1, NL) for q in (hre(r, l), hre(r, l) + 1)])
+        for k, l in enumerate(range(Z1, NL)):
+            zacc(l, r, v[2 + 2 * k], v[3 + 2 * k], v[0], v[1])
     out = {}
     for l in range(NL):
         out['ad%d' % l] = g.add(ad[l], C['s2']) if MMSE else ad[l]
@@ -658,6 +669,33 @@ def stage_a1(g, NR, NL, MMSE, C, u, direct=False):
     for (i, j), v in ar.items():
         out['ar%d%d' % (i, j)], out['ai%d%d' % (i, j)] = v, ai[i, j]
     return out
+
+
+class LazyLoads(dict):
+    """Phase-B inputs loaded at their first use: the load op is created where
+    the dataflow first needs it and may move at most LEAD ops earlier, so
+    the scheduler cannot hoist all inputs and run out of registers."""
+    LEAD = 12
+
+    def __init__(s, g, keys, u, NA, ptr='B'):
+        super().__init__()
+        s.g, s.idx, s.u, s.NA, s.ptr = g, {k: i for i, k in enumerate(keys)}, u, NA, ptr
+
+    def __missing__(s, name):
+        g = s.g
+        here = len(g.ops)
+        v = g.op('ldr1', [s.ptr], off=16 * (s.u * s.NA + s.idx[name]))
+        if here - s.LEAD > 0:
+            g.ops[-1]['after'] = list(g.ops[-1].get('after', [])) + [here - s.LEAD]
+        s[name] = v
+        return v
+
+
+def phase_l_keys(NL):
+    """B1 -> B2 intermediate (after the chunk's input region): l_ij re, im
+    (i > j, row by row) and the pivot reciprocals rd_j."""
+    low = [(i, j) for i in range(NL) for j in range(i)]
+    return ['lr%d%d' % ij for ij in low] + ['li%d%d' % ij for ij in low] + ['rd%d' % j for j in range(NL)]
 
 
 def build_phase(NR, NL, MMSE, U, phase):
@@ -668,21 +706,77 @@ def build_phase(NR, NL, MMSE, U, phase):
     keys = phase_keys(NL)
     NA = len(keys)
     g = Dag('qf')
+    LK = phase_l_keys(NL)
+    NLL = len(LK)
     for u in range(U):
+        if phase == 'B1':
+            first = len(g.ops)
+            ins = LazyLoads(g, keys, u, NA)
+            ad = [ins['ad%d' % l] for l in range(NL)]
+            ar = {(i, j): ins['ar%d%d' % (i, j)] for i in range(NL) for j in range(i)}
+            ai = {(i, j): ins['ai%d%d' % (i, j)] for i in range(NL) for j in range(i)}
+            lr, li, rd = ldl(g, NL, ad, ar, ai, C)
+            vals = {}
+            for (i, j) in lr:
+                vals['lr%d%d' % (i, j)], vals['li%d%d' % (i, j)] = lr[i, j], li[i, j]
+            for j in range(NL):
+                vals['rd%d' % j] = rd[j]
+            for k, name in enumerate(LK):
+                g.ops.append(dict(mn='str', dst=[], src=[vals[name], 'L'], off=16 * (u * NLL + k)))
+            if u and STAGGER:
+                dep = list(range(prev_lo, prev_lo + int(STAGGER * (first - prev_lo))))
+                for i in range(first, len(g.ops)):
+                    if g.ops[i]['mn'] == 'ldr1':
+                        g.ops[i]['after'] = list(g.ops[i].get('after', [])) + dep
+            prev_lo = first
+            continue
+        if phase == 'B2':
+            zin = LazyLoads(g, keys, u, NA)
+            lin = LazyLoads(g, LK, u, NLL, ptr='L')
+            lr = {(i, j): lin['lr%d%d' % (i, j)] for i in range(NL) for j in range(i)}
+            li = {(i, j): lin['li%d%d' % (i, j)] for i in range(NL) for j in range(i)}
+            rd = [lin['rd%d' % j] for j in range(NL)]
+            xr, xi = ldl_solve(g, NL, lr, li, rd, [zin['zr%d' % l] for l in range(NL)],
+                               [zin['zi%d' % l] for l in range(NL)])
+            q = ldl_diag(g, NL, lr, li, rd)
+            for l in range(NL):
+                if MMSE:
+                    mu = g.max(g.sub(C['one'], g.mul(C['s2'], q[l])), C['mufl'])
+                    inv = g.recip(mu, 1)
+                    xr[l], xi[l] = g.mul(xr[l], inv), g.mul(xi[l], inv)
+                    nv = g.sub(inv, C['one'])
+                else:
+                    nv = g.mul(C['s2'], q[l])
+                g.store('X%d' % l, 32 * u, xr[l], xi[l])
+                g.store1('N%d' % l, 16 * u, nv)
+            continue
         if phase in ('A', 'A1', 'A2'):
             o = stage_a1(g, NR, NL, MMSE, C, u, direct=phase == 'A2') if phase in ('A1', 'A2') else \
                 stage_a(g, NR, NL, MMSE, C, u, U, reload=NL >= 3)
             for k, name in enumerate(keys):
                 g.store1('B', 16 * (u * NA + k), o[name])
         else:
-            ins = {name: g.op('ldr1', ['B'], off=16 * (u * NA + k)) for k, name in enumerate(keys)}
+            first = len(g.ops)
+            ins = LazyLoads(g, keys, u, NA)
             stage_b(g, NR, NL, MMSE, C, u, ins)
+            if u and STAGGER:
+                # vector u starts when STAGGER of vector u-1's ops are placed: the two
+                # live sets do not peak together (U = 2 fits the registers)
+                dep = list(range(prev_lo, prev_lo + int(STAGGER * (first - prev_lo))))
+                for i in range(first, len(g.ops)):
+                    if g.ops[i]['mn'] == 'ldr1':
+                        g.ops[i]['after'] = list(g.ops[i].get('after', [])) + dep
+            prev_lo = first
     if phase in ('A', 'A2'):
         steps = [('Y%d' % r, 32 * U) for r in range(NR)] + [('H%d' % k, 32 * U) for k in range(NR * NL)]
     elif phase == 'A1':
         steps = [('P', 16 * planar_np(NR, NL) * U)]
+    elif phase == 'B1':
+        steps = [('L', 16 * NLL * U)]
     else:
         steps = [('X%d' % l, 32 * U) for l in range(NL)] + [('N%d' % l, 16 * U) for l in range(NL)]
+        if phase == 'B2':
+            steps.append(('L', 16 * NLL * U))
     steps.append(('B', 16 * NA * U))
 
     def block(kind):
@@ -716,7 +810,9 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
     else:
         block, keys = build_kernel(NR, NL, MMSE, U, piped, st2)
     pre = PREFIX
-    if phase == 'B':
+    if phase in ('B1', 'B2'):
+        name = pre + 'l%d_%s_%s' % (NL, 'mmse' if MMSE else 'zf', phase.lower())
+    elif phase == 'B':
         name = pre + 'l%d_%s_b' % (NL, 'mmse' if MMSE else 'zf')
     elif phase in ('A1', 'A2'):
         name = pre + '%dx%d_%s_a' % (NR, NL, 'mmse' if MMSE else 'zf')
@@ -726,6 +822,8 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
     consts = ['CS2', 'CABS', 'CREL'] + (['CONE'] if MMSE and NL > 1 else [])
     if phase in ('A1', 'A2'):
         consts = ['CS2'] if MMSE else []
+    elif phase == 'B1':
+        consts = ['CABS', 'CREL']
     fixed = {'CNT': 'x1', 'nzcv': 'nzcv'}
     vfree = list(VALL)
     for c in consts:
@@ -741,6 +839,10 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
         ptrs = ['B'] + ['Y%d' % r for r in range(NR)] + ['H%d' % k for k in range(NR * NL)]
     elif phase == 'B':
         ptrs = ['B'] + ['X%d' % l for l in range(NL)] + ['N%d' % l for l in range(NL)]
+    elif phase == 'B1':
+        ptrs = ['B', 'L']
+    elif phase == 'B2':
+        ptrs = ['B', 'L'] + ['X%d' % l for l in range(NL)] + ['N%d' % l for l in range(NL)]
     else:
         ptrs = ['Y%d' % r for r in range(NR)] + ['H%d' % k for k in range(NR * NL)] + \
             ['X%d' % l for l in range(NL)] + ['N%d' % l for l in range(NL)]
@@ -826,6 +928,8 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
     loads += [(fixed['X%d' % l], OFF_X + 8 * l) for l in range(NL) if 'X%d' % l in fixed]
     loads += [(fixed['N%d' % l], OFF_NV + 8 * l) for l in range(NL) if 'N%d' % l in fixed]
     loads.sort(key=lambda t: t[0] == 'x0')        # the struct pointer last
+    if 'L' in fixed:   # B1 -> B2 region after the chunk's inputs
+        L.append('\tadd\t%s, x2, #%d' % (fixed['L'], 16 * CHV * len(phase_keys(NL))))
     for r, off in loads:
         L.append('\tldr\t%s, [x0, #%d]' % (r, off))
     if piped:

@@ -304,7 +304,7 @@ AI void kern_re(const int NR, const int NL, const int MMSE, const int IRC, const
          * the 32 vector registers; fused, the compiler spilled heavily.
          * Buffer layout per RE vector (q registers): diagonal, strictly lower
          * real parts row by row, imaginary parts, z real, z imaginary. */
-        enum { CHV = 8, NA = MAXL + MAXL * (MAXL - 1) + 2 * MAXL };
+        enum { CHV = 32, NA = MAXL + MAXL * (MAXL - 1) + 2 * MAXL };
         const int P = NL * (NL - 1) / 2, na = NL + 2 * P + 2 * NL;
         vf buf[CHV * NA];
         for (; v < nvec; v += CHV) {

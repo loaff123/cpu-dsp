@@ -251,6 +251,8 @@ def schedule(b, fixed, vpool, xpool, rng, mach=None, jitter=0.0, res=3, fpfirst=
                 continue        # its register is still lent out
             if getattr(o, 'p1', False) and need_v and len(freev) - need_v < res and left_p2 and not relax:
                 continue
+            if getattr(o, 'p1', False) and need_x and len(freex) - need_x < 3 and left_p2 and not relax:
+                continue      # GPR temporaries of LDR X (+ INS) loads
             srcregs = [reg[v] for v in o.src if v in reg]
             t = mach.earliest(o, srcregs)
             # an ASIMD op can only lead a cycle: give it the first slot

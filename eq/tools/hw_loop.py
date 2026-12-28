@@ -60,6 +60,8 @@ def parse_all(line):
         nq = len(re.findall(r'v\d+\.(?:16b|8h|4s|2d)', ops.split(']')[0])) if '{' in ops else 0
         n = max(1, nq) if mn != 'stp' else 2
         return [a55sched.Op(mn, line, [], r, lat=1, st=1, ooo=True) for _ in range(n)]
+    if mn in ('ins', 'mov') and re.match(r'v\d+\.[bhsd]\[\d\], [wx]\d+$', ops):
+        return [a55sched.Op('ins', line, [r[0]], r, lat=2)]   # INS from a GPR (objdump: mov)
     if mn == 'ins' and 'v' in r[0] and r[-1].startswith('x'):
         return [a55sched.Op('ins', line, [r[0]], r, lat=2)]
     if simd or mn in FPV and r[0].startswith('v'):
