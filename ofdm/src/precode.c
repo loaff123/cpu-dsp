@@ -51,8 +51,8 @@ static void precode16_scalar(const dsp_cs16_t *const *x, unsigned L, dsp_cs16_t 
             int16_t yr = 0, yi = 0;
             for (unsigned l = 0; l < L; l++) {
                 dsp_cs16_t a = x[l][i], c = w[p * L + l];
-                int16_t ni = a.im == INT16_MIN ? INT16_MAX : (int16_t)-a.im;
-                yr = rdmlah(yr, a.re, c.re, 0); yr = rdmlah(yr, ni, c.im, 0);
+                int16_t nb = c.im == INT16_MIN ? INT16_MAX : (int16_t)-c.im;
+                yr = rdmlah(yr, a.re, c.re, 0); yr = rdmlah(yr, a.im, nb, 0);
                 yi = rdmlah(yi, a.im, c.re, 0); yi = rdmlah(yi, a.re, c.im, 0);
             }
             y[p][i].re = yr;
@@ -138,7 +138,7 @@ void dsp_ofdm_precode_cs16(const dsp_cs16_t *const *x, unsigned n_layers, dsp_cs
         const dsp_cs16_t *wg = w + g * msz;
         size_t n8 = 0;
 #if OFDM_NEON
-        n8 = (e - i) & ~(size_t)(n_layers <= 2 ? 7 : 3);
+        n8 = (e - i) & ~(size_t)3;
         if (n8) {
             int16x8_t wv[MAXP];
             for (unsigned p = 0; p < n_ports; p++) {
@@ -153,13 +153,9 @@ void dsp_ofdm_precode_cs16(const dsp_cs16_t *const *x, unsigned n_layers, dsp_cs
             int16_t *ys[MAXP];
             for (unsigned l = 0; l < n_layers; l++) xs[l] = (const int16_t *)(x[l] + i);
             for (unsigned p = 0; p < n_ports; p++) ys[p] = (int16_t *)(y[p] + i);
-            /* HwMachine (measured A55 rules): the A55 build is faster for
-             * 1 layer (4.19 vs 4.57 cycles/RE at 1x2), equal at 2x2, and the
-             * A78 build for 3-4 layers (14.45 vs 14.95 at 4x4). */
-            if (tune == OFDM_TUNE_A78 || n_layers >= 3)
-                ofdm_precode_cs16_a78(xs, n_layers, ys, n_ports, wv, n8);
-            else
-                ofdm_precode_cs16_a55(xs, n_layers, ys, n_ports, wv, n8);
+            /* A55 cores: generated assembly for 2- and 4-port groups */
+            if (tune == OFDM_TUNE_A78) ofdm_precode_cs16_a78(xs, n_layers, ys, n_ports, wv, n8);
+            else ofdm_precode_cs16_a55(xs, n_layers, ys, n_ports, wv, n8);
         }
 #endif
         precode16_scalar(x, n_layers, y, n_ports, wg, i + n8, e);

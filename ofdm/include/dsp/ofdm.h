@@ -212,9 +212,9 @@ void dsp_ofdm_layer_demap_llr(const int8_t *const *llr, unsigned n_layers, unsig
  * weights (beamforming) or a codebook matrix. Ports whose row has a single
  * non-zero weight take a scaling fast path (codebook single-layer and
  * non-coherent TPMIs, port selection).
- * cs16: Q15 weights, products rounded per term (SQRDMLAH semantics, x.im
- * negated with saturation for the -wi xi term; the scalar build gives
- * identical results), saturating. */
+ * cs16: Q15 weights, one rounding per term (SQRDMLAH semantics: re +=
+ * a xr, then re += sat(-b) xi; im += a xi, then im += b xr), saturating;
+ * identical in every build. */
 void dsp_ofdm_precode_cf32(const dsp_cf32_t *const *x, unsigned n_layers, dsp_cf32_t *const *y,
                            unsigned n_ports, const dsp_cf32_t *w, size_t n_re, size_t prg_re);
 void dsp_ofdm_precode_cs16(const dsp_cs16_t *const *x, unsigned n_layers, dsp_cs16_t *const *y,
