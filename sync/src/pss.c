@@ -24,6 +24,8 @@ struct dsp_sync_pss {
     /* DIRECT scratch */
     int8_t *x8;
     long x8cap;
+    int8_t *xc;           /* A55 kernel: four aligned shifted copies of x8 */
+    long cstride;
     float *mbuf;          /* [3][ms] */
     long ms;              /* mbuf row stride */
     float *ebuf;          /* window energies per lag [ms] */
@@ -143,9 +145,11 @@ dsp_sync_pss *dsp_sync_pss_new(const struct dsp_sync_pss_cfg *cfg)
     p->fft = cfg->fft ? cfg->fft : dsp_sync_fft;
     p->fft_ctx = cfg->fft_ctx;
     p->rep = malloc(sizeof(float) * 2 * 3 * L);
-    p->rep8 = malloc(3 * 4 * L + 64);   /* + over-read of the A55 kernel pipeline */
+    p->rep8 = malloc(3 * 4 * L + 128);   /* + over-read of the A55 kernel pipeline */
     p->x8cap = PSS_CHUNK + L + 16;
     p->x8 = malloc(2 * p->x8cap + 64);
+    p->cstride = (2 * p->x8cap + 64 + 63) & ~63L;
+    p->xc = aligned_alloc(64, 4 * p->cstride);
     p->ms = 4L * L > PSS_CHUNK ? 4L * L : PSS_CHUNK;
     p->mbuf = malloc(sizeof(float) * 3 * p->ms);
     p->ebuf = malloc(sizeof(float) * p->ms);
@@ -158,7 +162,7 @@ dsp_sync_pss *dsp_sync_pss_new(const struct dsp_sync_pss_cfg *cfg)
         p->fY = p->fX + 2 * p->N;
         p->fy = p->fY + 2 * p->N;
     }
-    if (!p->rep || !p->rep8 || !p->x8 || !p->mbuf || !p->ebuf || !p->esum ||
+    if (!p->rep || !p->rep8 || !p->x8 || !p->xc || !p->mbuf || !p->ebuf || !p->esum ||
         (p->method == DSP_SYNC_PSS_FFT && (!p->P || !p->fx))) {
         dsp_sync_pss_free(p);
         return NULL;
@@ -177,6 +181,7 @@ void dsp_sync_pss_free(dsp_sync_pss *p)
     free(p->rep);
     free(p->rep8);
     free(p->x8);
+    free(p->xc);
     free(p->mbuf);
     free(p->ebuf);
     free(p->esum);
@@ -239,15 +244,21 @@ static void to_s8(const int16_t *x, long n, float g, int8_t *y)
     }
 }
 
-static void corr_kernel(const int8_t *x, const int8_t *rep, int L, int nseg, long nlag,
-                        float *out, long ostride)
+static void corr_kernel(dsp_sync_pss *p, long ns, long nlag)
 {
+    const int8_t *x = p->x8, *rep = p->rep8;
+    int L = p->L, nseg = p->nseg;
 #ifdef SYNC_NEON
     enum dsp_sync_impl im = sync_impl();
-    if (im == DSP_SYNC_IMPL_A55) { sync_pss_corr_s8_a55(x, rep, L, nseg, nlag, out, ostride); return; }
-    if (im == DSP_SYNC_IMPL_A78) { sync_pss_corr_s8_neon(x, rep, L, nseg, nlag, out, ostride); return; }
+    if (im == DSP_SYNC_IMPL_A55 && ((L / 8 / nseg) & 1) == 0) {
+        /* copy s = x8 from sample s, at an 8-byte aligned address */
+        for (int s = 0; s < 4; s++) memcpy(p->xc + s * p->cstride, x + 2 * s, 2 * ns + 32 - 2 * s);
+        sync_pss_corr_s8_a55(p->xc, p->cstride, rep, L, nseg, nlag, p->mbuf, p->ms);
+        return;
+    }
+    if (im != DSP_SYNC_IMPL_GENERIC) { sync_pss_corr_s8_neon(x, rep, L, nseg, nlag, p->mbuf, p->ms); return; }
 #endif
-    sync_pss_corr_s8_c(x, rep, L, nseg, nlag, out, ostride);
+    sync_pss_corr_s8_c(x, rep, L, nseg, nlag, p->mbuf, p->ms);
 }
 
 static void track(struct dsp_sync_pss_peak *b, int h, long pos, float m)
@@ -376,7 +387,7 @@ static long correlate_direct(dsp_sync_pss *p, const int16_t *x, long n, float *m
         long have = n - c0 < ns ? n - c0 : ns;
         to_s8(x + 2 * c0, have, g, p->x8);
         memset(p->x8 + 2 * have, 0, 2 * (ns - have) + 32);
-        corr_kernel(p->x8, p->rep8, L, p->nseg, cl8, p->mbuf, p->ms);
+        corr_kernel(p, ns, cl8);
         normalise(p, cl, inv, metric ? metric + c0 : NULL, nl, c0, b);
     }
     return nl;

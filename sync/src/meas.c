@@ -97,6 +97,6 @@ float dsp_sync_power_cs16(const int16_t *x, long n)
     }
     e = (int64_t)(vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1));
 #endif
-    for (; i < n; i++) e += (int32_t)x[2 * i] * x[2 * i] + (int32_t)x[2 * i + 1] * x[2 * i + 1];
+    for (; i < n; i++) e += (int64_t)x[2 * i] * x[2 * i] + (int64_t)x[2 * i + 1] * x[2 * i + 1];
     return n > 0 ? (float)((double)e / n) : 0.f;
 }

@@ -33,7 +33,11 @@ void sync_pss_corr_s8_c(const int8_t *x, const int8_t *rep, int L, int nseg, lon
 #ifdef SYNC_NEON
 void sync_pss_corr_s8_neon(const int8_t *x, const int8_t *rep, int L, int nseg, long nlag,
                            float *out, long ostride);
-void sync_pss_corr_s8_a55(const int8_t *x, const int8_t *rep, int L, int nseg, long nlag,
+/* A55 kernel (generated, src/pss_a55.S): xc holds four copies of the int8
+ * stream, copy s at xc + s * cstride (8-byte aligned) starting at sample s,
+ * so all its loads are aligned; needs (L / 8 / nseg) even. Bit-identical
+ * to the NEON kernel. */
+void sync_pss_corr_s8_a55(const int8_t *xc, long cstride, const int8_t *rep, int L, int nseg, long nlag,
                           float *out, long ostride);
 #endif
 
