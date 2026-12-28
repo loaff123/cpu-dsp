@@ -10,9 +10,11 @@ Kernels (float, split re/im planes, see src/fft_neon_f32.c):
   fft_a55_f32_first4*  radix-4 first pass over p from interleaved input
   fft_a55_f32_last4*   radix-4 last pass to interleaved output (ST2)
 """
+import re
 import sys
 
-from a55gen import Kernel, allocate, emit, mca_cycles, modulo_schedule, steady_lines
+import a55gen
+from a55gen import Kernel, allocate, emit, hw_cycles, mca_cycles, modulo_schedule, steady_lines
 
 VPOOL = ['v%d' % i for i in list(range(0, 8)) + list(range(16, 32))]
 VPOOL_ALL = VPOOL + ['v%d' % i for i in range(8, 16)]
@@ -59,6 +61,9 @@ def mid4s4():
     Radix-4 pass with s = 4: group p reads x[4p + sm*j] (+nc for im),
     writes y[16p + 4j], twiddles T[8p..8p+5]. Needs m >= nstage."""
     k = Kernel('f32_mid4s4')
+    k.p8 = {'x0': 'x14'}
+    k.gpool = ['x15', 'x16', 'x17', 'x4', 'x5', 'x19', 'x20', 'x21']
+    k.save = ['x19', 'x20', 'x21']
     k.count = 'x2'
     offs = {(0, 0): None, (1, 0): 'x6', (2, 0): 'x7', (3, 0): 'x8',
             (0, 1): 'x9', (1, 1): 'x10', (2, 1): 'x11', (3, 1): 'x12'}
@@ -84,6 +89,7 @@ def mid4s4():
     pro = ['\tadd\tx6, x4, xzr', '\tadd\tx7, x4, x4', '\tadd\tx8, x7, x4',
            '\tadd\tx9, x5, xzr', '\tadd\tx10, x5, x6', '\tadd\tx11, x5, x7', '\tadd\tx12, x5, x8',
            '\tadd\tx13, x1, x5']
+    pro = pro + k.setup8()
     return k, pro
 
 
@@ -93,6 +99,9 @@ def mid4q():
     Radix-4 pass for one p with s >= 8: pairs of groups (q, q+4) read
     x[q + sm*j] (+nc), write y[q + s*j] (+nc); twiddles tw[0..5] fixed."""
     k = Kernel('f32_mid4q')
+    k.p8 = {'x0': 'x19', 'x14': 'x20'}
+    k.gpool = ['x21', 'x22', 'x23', 'x24', 'x25', 'x26', 'x27', 'x28']
+    k.save = ['x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26', 'x27', 'x28']
     k.count = 'x2'
     k.fixed = {'tw0': 'v30', 'tw1': 'v31'}
     offs = {(0, 0): None, (1, 0): 'x7', (2, 0): 'x8', (3, 0): 'x9',
@@ -127,6 +136,7 @@ def mid4q():
            '\tadd\tx14, x0, #16',
            '\tadd\tx15, x1, x6', '\tadd\tx16, x15, x6', '\tadd\tx17, x16, x6',
            '\tadd\tx3, x1, x5', '\tadd\tx4, x3, x6', '\tadd\tx5, x4, x6', '\tadd\tx6, x5, x6']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], [r for r in VPOOL_ALL if r not in ('v30', 'v31')]
 
 
@@ -137,6 +147,9 @@ def first4(inv):
     LDR pairs and UZP1/UZP2 instead of LD2 (LD2's 7-cycle write-back blocks
     the in-order pipeline), vector twiddles T[c*m + p], ST4 into the planes."""
     k = Kernel('f32_first4' + ('i' if inv else ''))
+    k.p8 = {'x0': 'x16', 'x14': 'x17', 'x4': 'x6'}
+    k.gpool = ['x5', 'x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26']
+    k.save = ['x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26']
     k.count = 'x3'
     r, i = [], []
     offs = [None, 'x7', 'x8', 'x9']
@@ -170,6 +183,7 @@ def first4(inv):
            '\tadd\tx14, x0, #16',
            '\tlsl\tx10, x5, #2', '\tadd\tx11, x10, x10', '\tadd\tx12, x11, x10',
            '\tadd\tx13, x12, x10', '\tadd\tx15, x13, x10']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], VPOOL
 
 
@@ -178,6 +192,9 @@ def last4(inv):
                                  long s_bytes, long nc_bytes)
     Last radix-4 pass (no twiddles): x[q + s*j] (+nc) -> out[q + s*j] (ST2)."""
     k = Kernel('f32_last4' + ('i' if inv else ''))
+    k.p8 = {'x0': 'x14'}
+    k.gpool = ['x3', 'x4', 'x5', 'x6', 'x19', 'x20']
+    k.save = ['x19', 'x20']
     k.count = 'x2'
     offs = {(0, 0): None, (1, 0): 'x7', (2, 0): 'x8', (3, 0): 'x9',
             (0, 1): 'x10', (1, 1): 'x11', (2, 1): 'x12', (3, 1): 'x13'}
@@ -202,6 +219,7 @@ def last4(inv):
            '\tmov\tx10, x4', '\tadd\tx11, x4, x3', '\tadd\tx12, x4, x8', '\tadd\tx13, x4, x9',
            '\tadd\tx15, x1, x3, lsl #1', '\tadd\tx16, x15, x3, lsl #1',
            '\tadd\tx17, x16, x3, lsl #1']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], VPOOL
 
 
@@ -210,18 +228,25 @@ def last8(inv):
                                  long s_bytes, long nc_bytes)
     Last radix-8 pass (no twiddles): x[q + s*j] -> out[q + s*j] (ST2)."""
     k = Kernel('f32_last8' + ('i' if inv else ''))
+    k.p8 = {'x0': 'x19', 'x3': 'x20'}
+    k.gpool = ['x21', 'x22', 'x23', 'x24', 'x25', 'x26', 'x27', 'x28']
+    k.save = ['x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26', 'x27', 'x28']
     k.count = 'x2'
     k.fixed = {'cst': 'v31'}
     offs = [None, 'x4', 'x5', 'x6', 'x7', 'x8', 'x9', 'x10']
     r, i = [], []
+    split = k.split
     for j in range(8):
         for c, base, lst in ((0, 'x0', r), (1, 'x3', i)):
+            # HwMachine: only half the loads split (registers run out otherwise)
+            k.split = split and (c == 0 or j % 2 == 0)
             name = 'x%d%s' % (j, 'ri'[c])
             if offs[j] is None:
                 k.ldq(name, base, 0)
             else:
                 k.ldq(name, base, 0, regoff=offs[j])
             lst.append(name)
+    k.split = split
     v = k.v
     ER, EI = dft4(k, 'e', r[0::2], i[0::2])
     OR, OI = dft4(k, 'o', r[1::2], i[1::2])
@@ -256,6 +281,7 @@ def last8(inv):
            '\tadd\tx17, x16, x4, lsl #1',
            '\tadrp\tx9, .Lc_r2', '\tldr\tq31, [x9, :lo12:.Lc_r2]',
            '\tadd\tx9, x8, x4']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], [r for r in VPOOL if r != 'v31']
 
 
@@ -366,6 +392,9 @@ def midRs4(R):
     """void fft_a55_f32_mid%ds4(const float *x, float *y, long m, const float *T,
                                long sm_bytes, long nc_bytes)"""
     k = Kernel('f32_mid%ds4' % R)
+    k.p8 = {'x0': 'x17'}
+    k.gpool = ['x4', 'x5', 'x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26']
+    k.save = ['x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26']
     k.count = 'x2'
     k.fixed = {'cst': 'v30', 'cst2': 'v31'}
     regs = ['x%d' % n for n in (6, 7, 8, 10, 11, 12, 13, 14, 15)][:2 * R - 1]
@@ -384,6 +413,7 @@ def midRs4(R):
         k.stq(lst[R - 1], p, 16 * (R - 1))
     k.bump('x0', 16); k.bump('x1', 16 * R); k.bump('x16', 16 * R); k.bump('x3', 16 * len(tw))
     pro = CST35 + _offsetup(R, regs, 'x4', 'x5', 'x9') + ['\tadd\tx16, x1, x5']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], [r for r in VPOOL_ALL if r not in ('v30', 'v31')]
 
 
@@ -392,6 +422,9 @@ def midRq(R):
                               long sm_bytes, long nc_bytes, long s_bytes)
     One p, s >= 8: x[q + sm*j] -> y[q + s*j] (+nc), twiddles fixed."""
     k = Kernel('f32_mid%dq' % R)
+    k.p8 = {'x0': 'x26'}
+    k.gpool = ['x3', 'x4', 'x5', 'x6', 'x27', 'x28']   # x4-x6 only feed the prologue
+    k.save = ['x26', 'x27', 'x28']   # x19-x25 are saved by its own prologue
     k.count = 'x2'
     k.fixed = {'cst': 'v30', 'cst2': 'v31', 'tw0': 'v28', 'tw1': 'v29'}
     iregs = ['x%d' % n for n in (7, 8, 9, 10, 11, 12, 13, 14, 15)][:2 * R - 1]
@@ -416,6 +449,7 @@ def midRq(R):
            _offsetup(R, oregs, 'x6', 'x5', 'x9'))
     epi = ['\tldr\tx25, [sp], #16', '\tldp\tx21, x22, [sp, #16]', '\tldp\tx23, x24, [sp, #32]',
            '\tldp\tx19, x20, [sp], #48', '\tret']
+    pro = pro + k.setup8()
     return k, pro, epi, [r for r in VPOOL_ALL if r not in ('v28', 'v29', 'v30', 'v31')]
 
 
@@ -423,6 +457,9 @@ def lastR(R, inv):
     """void fft_a55_f32_last%d[i](const float *xr, dsp_cf32_t *out, long ngroups,
                                  long s_bytes, long nc_bytes)"""
     k = Kernel('f32_last%d%s' % (R, 'i' if inv else ''))
+    k.p8 = {'x0': 'x5'}
+    k.gpool = ['x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26']
+    k.save = ['x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26']
     k.count = 'x2'
     k.fixed = {'cst': 'v30', 'cst2': 'v31'}
     regs = ['x%d' % n for n in (6, 7, 8, 10, 11, 12, 13, 14, 15)][:2 * R - 1]
@@ -439,6 +476,7 @@ def lastR(R, inv):
         '\tadd\tx16, x1, x3, lsl #1', '\tadd\tx17, x16, x3, lsl #1']
     if R == 5:
         pro += ['\tadd\tx9, x17, x3, lsl #1', '\tadd\tx4, x9, x3, lsl #1', '\tmov\tx3, x9']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], [r for r in VPOOL_ALL if r not in ('v30', 'v31')]
 
 
@@ -480,6 +518,9 @@ def s16_first4(inv, h):
                                     const int16_t *T, long m)
     First radix-4 pass over p, eight p per group; h = both levels halve."""
     k = Kernel('s16_first4%s_%d' % ('i' if inv else '', h))
+    k.p8 = {'x0': 'x16', 'x14': 'x17', 'x4': 'x6'}
+    k.gpool = ['x5', 'x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26']
+    k.save = ['x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26']
     k.count = 'x3'
     r, i = [], []
     offs = [None, 'x7', 'x8', 'x9']
@@ -513,6 +554,7 @@ def s16_first4(inv, h):
            '\tadd\tx14, x0, #16',
            '\tlsl\tx10, x5, #1', '\tadd\tx11, x10, x10', '\tadd\tx12, x11, x10',
            '\tadd\tx13, x12, x10', '\tadd\tx15, x13, x10']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], VPOOL
 
 
@@ -522,6 +564,9 @@ def s16_mid4s4(h):
     s = 4 pass on (p, p+1) pairs: x[4p + sm*j] (8 lanes), pair twiddles
     T[48 pair ..], outputs regrouped by 64-bit zips, y[16p ..]."""
     k = Kernel('s16_mid4s4_%d' % h)
+    k.p8 = {'x0': 'x14'}
+    k.gpool = ['x15', 'x16', 'x17', 'x4', 'x5', 'x19', 'x20', 'x21']
+    k.save = ['x19', 'x20', 'x21']
     k.count = 'x2'
     offs = {(0, 0): None, (1, 0): 'x6', (2, 0): 'x7', (3, 0): 'x8',
             (0, 1): 'x9', (1, 1): 'x10', (2, 1): 'x11', (3, 1): 'x12'}
@@ -553,6 +598,7 @@ def s16_mid4s4(h):
     pro = ['\tmov\tx6, x4', '\tadd\tx7, x4, x4', '\tadd\tx8, x7, x4',
            '\tmov\tx9, x5', '\tadd\tx10, x5, x6', '\tadd\tx11, x5, x7', '\tadd\tx12, x5, x8',
            '\tadd\tx13, x1, x5']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], VPOOL
 
 
@@ -561,6 +607,9 @@ def s16_mid4q(h):
                                 long sm_bytes, long nc_bytes, long s_bytes)
     One p, s >= 16: pairs of groups (q, q+8), twiddles tw[0..5] fixed."""
     k = Kernel('s16_mid4q_%d' % h)
+    k.p8 = {'x0': 'x19', 'x14': 'x20'}
+    k.gpool = ['x21', 'x22', 'x23', 'x24', 'x25', 'x26', 'x27', 'x28']
+    k.save = ['x19', 'x20', 'x21', 'x22', 'x23', 'x24', 'x25', 'x26', 'x27', 'x28']
     k.count = 'x2'
     k.fixed = {'tw': 'v15'}      # by-element .h operands must be v0-v15
     offs = {(0, 0): None, (1, 0): 'x7', (2, 0): 'x8', (3, 0): 'x9',
@@ -594,6 +643,7 @@ def s16_mid4q(h):
            '\tadd\tx14, x0, #16',
            '\tadd\tx15, x1, x6', '\tadd\tx16, x15, x6', '\tadd\tx17, x16, x6',
            '\tadd\tx3, x1, x5', '\tadd\tx4, x3, x6', '\tadd\tx5, x4, x6', '\tadd\tx6, x5, x6']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], [r for r in VPOOL_ALL if r != 'v15']
 
 
@@ -601,6 +651,9 @@ def s16_last4(inv, h):
     """void fft_a55_s16_last4[i]_h(const int16_t *xr, int16_t *out, long ngroups,
                                    long s_bytes, long nc_bytes)"""
     k = Kernel('s16_last4%s_%d' % ('i' if inv else '', h))
+    k.p8 = {'x0': 'x14'}
+    k.gpool = ['x3', 'x4', 'x5', 'x6', 'x19', 'x20']
+    k.save = ['x19', 'x20']
     k.count = 'x2'
     offs = {(0, 0): None, (1, 0): 'x7', (2, 0): 'x8', (3, 0): 'x9',
             (0, 1): 'x10', (1, 1): 'x11', (2, 1): 'x12', (3, 1): 'x13'}
@@ -625,6 +678,7 @@ def s16_last4(inv, h):
            '\tmov\tx10, x4', '\tadd\tx11, x4, x3', '\tadd\tx12, x4, x8', '\tadd\tx13, x4, x9',
            '\tadd\tx15, x1, x3, lsl #1', '\tadd\tx16, x15, x3, lsl #1',
            '\tadd\tx17, x16, x3, lsl #1']
+    pro = pro + k.setup8()
     return k, pro, ['\tret'], VPOOL
 
 
@@ -649,7 +703,7 @@ def build(k, pool=VPOOL, tries=6, seeds=6):
                 err = e
                 continue
             found = True
-            c = mca_cycles(steady_lines(k)) / k.U
+            c = (hw_cycles(steady_lines(k)) if a55gen.MODEL == 'hw' else mca_cycles(steady_lines(k))) / k.U
             if best is None or c < best[0]:
                 best = (c, ii, seed)
         feasible += found
@@ -659,7 +713,9 @@ def build(k, pool=VPOOL, tries=6, seeds=6):
         raise err
     c, ii, seed = best
     sched(ii, seed)
-    k.mca = c
+    k.cost = c
+    k.mca = mca_cycles(steady_lines(k)) / k.U
+    k.hw = hw_cycles(steady_lines(k)) / k.U
     return k
 
 
@@ -686,7 +742,15 @@ for _h in (0, 1):
                 ('fft_a55_s16_last4i_%d' % _h, lambda h=_h: s16_last4(True, h))]
 
 
+SETS = (('hw', 'fft_a55_', 'HwMachine (A55 issue rules measured on silicon)'),
+        ('mca', 'fft_big_', 'llvm-mca cortex-a55 rules: LDR Q loads, fewer instructions; '
+                            'best on the out-of-order cores'))
+
+
 def main():
+    """Both kernel sets: fft_a55_* scheduled for the A55 as measured
+    (HwMachine), fft_big_* scheduled for llvm-mca's A55 model, which keep
+    LDR Q and run faster on out-of-order cores. Same arithmetic, same bits."""
     check = '--check' in sys.argv
     only = [a for a in sys.argv[1:] if not a.startswith('--')]
     out = ['/* Generated by tools/gen_fft_a55.py. Do not edit. */',
@@ -697,27 +761,44 @@ def main():
            '\t.text', '\t.arch armv8.2-a+rdm']
     hdr = ['/* Generated by tools/gen_fft_a55.py. Do not edit. */',
            '/* Minimum iteration count of each generated kernel (pipeline depth). */']
-    for name, fn in KERNELS:
-        if only and name not in only:
-            continue
-        k, pro, epi, pool = fn()
-        build(k, pool)
-        hdr.append('#define %s_MIN %d' % (name.upper(), max(1, k.nstage - 1)))
-        if check:
-            print('%-22s II %3d stages %d unroll %d  llvm-mca %.1f cycles/iteration, %d ops' %
-                  (name, k.ii, k.nstage, k.U, k.mca, len(k.ops)), file=sys.stderr)
-        out += ['', '/* %s: II %d, %d stages, llvm-mca A55 %.1f cycles per iteration */' %
-                (name, k.ii, k.nstage, k.mca),
-                '\t.p2align 6', '\t.globl\t' + name, '\t.hidden\t' + name,
-                '\t.type\t%s, %%function' % name, name + ':']
-        if any(8 <= r < 16 for r in k.used_v):
-            pro = ['\tstp\td8, d9, [sp, #-64]!', '\tstp\td10, d11, [sp, #16]',
-                   '\tstp\td12, d13, [sp, #32]', '\tstp\td14, d15, [sp, #48]'] + pro
-            assert epi[-1] == '\tret'
-            epi = epi[:-1] + ['\tldp\td10, d11, [sp, #16]', '\tldp\td12, d13, [sp, #32]',
-                              '\tldp\td14, d15, [sp, #48]', '\tldp\td8, d9, [sp], #64', '\tret']
-        out += emit(k, pro, epi, loop_label='.L' + name)
-        out += ['\t.size\t%s, .-%s' % (name, name)]
+    for model, prefix, what in SETS:
+        a55gen.set_model(model)
+        out += ['', '/* ---- %s* : %s ---- */' % (prefix, what)]
+        for base, fn in KERNELS:
+            name = prefix + base[len('fft_a55_'):]
+            if only and base not in only and name not in only:
+                continue
+            k, pro, epi, pool = fn()
+            build(k, pool)
+            hdr.append('#define %s_MIN %d' % (name.upper(), max(1, k.nstage - 1)))
+            if check:
+                print('%-22s II %3d stages %d unroll %d  HwMachine %.1f  llvm-mca %.1f cycles/iteration, %d ops' %
+                      (name, k.ii, k.nstage, k.U, k.hw, k.mca, len(k.ops)), file=sys.stderr)
+            out += ['', '/* %s: II %d, %d stages; cycles per iteration: HwMachine %.1f, llvm-mca A55 %.1f */' %
+                    (name, k.ii, k.nstage, k.hw, k.mca),
+                    '\t.p2align 6', '\t.globl\t' + name, '\t.hidden\t' + name,
+                    '\t.type\t%s, %%function' % name, name + ':']
+            body = emit(k, pro, epi, loop_label='.L' + name)
+            used = set(re.findall(r'\bx(\d+)\b', '\n'.join(body[len(pro):])))
+            sv = [r for r in getattr(k, 'save', []) if r[1:] in used]
+            if sv:
+                sv = sv + (['xzr'] if len(sv) % 2 else [])
+                n = 8 * len(sv)
+                pushes = ['\tstp\t%s, %s, [sp, #-%d]!' % (sv[0], sv[1], n)] + \
+                         ['\tstp\t%s, %s, [sp, #%d]' % (sv[j], sv[j + 1], 8 * j) for j in range(2, len(sv), 2)]
+                pops = ['\tldp\t%s, %s, [sp, #%d]' % (sv[j], sv[j + 1], 8 * j) for j in range(2, len(sv), 2)] + \
+                       ['\tldp\t%s, %s, [sp], #%d' % (sv[0], sv[1], n)]
+                pro = pushes + pro
+                assert epi[-1] == '\tret'
+                epi = epi[:-1] + pops + ['\tret']
+            if any(8 <= r < 16 for r in k.used_v):
+                pro = ['\tstp\td8, d9, [sp, #-64]!', '\tstp\td10, d11, [sp, #16]',
+                       '\tstp\td12, d13, [sp, #32]', '\tstp\td14, d15, [sp, #48]'] + pro
+                assert epi[-1] == '\tret'
+                epi = epi[:-1] + ['\tldp\td10, d11, [sp, #16]', '\tldp\td12, d13, [sp, #32]',
+                                  '\tldp\td14, d15, [sp, #48]', '\tldp\td8, d9, [sp], #64', '\tret']
+            out += emit(k, pro, epi, loop_label='.L' + name)
+            out += ['\t.size\t%s, .-%s' % (name, name)]
     print('\n'.join(out))
     for a in sys.argv[1:]:
         if a.startswith('--header='):

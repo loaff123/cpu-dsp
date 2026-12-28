@@ -3,7 +3,8 @@
 
   mca_tables.py <build dir> [cache.json]
 
-Traces build/fft_trace (cpu-dsp, kernels chosen as by default) and
+Traces build/fft_trace (cpu-dsp: the A55 kernel set for the A55 columns,
+the out-of-order set, which AUTO picks on big cores, for the others) and
 build/armral_fft (bench/build_armral.sh) with tools/fft_mca.py for every
 size/type below; results are cached so an interrupted run resumes.
 """
@@ -14,7 +15,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CPUS = ['cortex-a55', 'cortex-a78', 'neoverse-n1']
+CPUS = ['a55-hw', 'cortex-a55', 'cortex-a78', 'neoverse-n1']
 POW2 = [128, 256, 512, 1024, 2048, 4096, 8192]
 DFTS = [12, 36, 144, 300, 1200, 3240]
 CASES = ([('cf32', n) for n in POW2 + DFTS] + [('cs16', n) for n in POW2 + DFTS] +
@@ -36,12 +37,14 @@ def main():
     cache_f = sys.argv[2] if len(sys.argv) > 2 else os.path.join(b, 'mca_cache.json')
     cache = json.load(open(cache_f)) if os.path.exists(cache_f) else {}
     for ty, n in CASES:
-        for lib in ('dsp', 'armral'):
+        for lib in ('dsp', 'dspbig', 'armral'):
             key = '%s %s %d' % (lib, ty, n)
             if key in cache:
                 continue
             if lib == 'dsp':
                 cache[key] = run([os.path.join(b, 'fft_trace'), ty, str(n)])
+            elif lib == 'dspbig':      # the kernel set AUTO picks on out-of-order cores
+                cache[key] = run([os.path.join(b, 'fft_trace'), ty, str(n), 'fwd', 'a78'])
             elif ty in ('cf32', 'cs16', 'rf32'):
                 cache[key] = run([os.path.join(b, 'armral_fft'), 'trace', 'armral', ty, str(n)])
             else:
@@ -54,9 +57,11 @@ def main():
         for t2, n in CASES:
             if t2 != ty:
                 continue
-            d, a = cache.get('dsp %s %d' % (ty, n)), cache.get('armral %s %d' % (ty, n))
+            d0, a = cache.get('dsp %s %d' % (ty, n)), cache.get('armral %s %d' % (ty, n))
+            db = cache.get('dspbig %s %d' % (ty, n))
             row = []
             for c in CPUS:
+                d = d0 if c in ('a55-hw', 'cortex-a55') or not db else db
                 dv = d and d.get(c)
                 av = a and a.get(c)
                 row += [str(dv) if dv else '-', str(av) if av else '-',

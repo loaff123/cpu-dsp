@@ -82,39 +82,44 @@ int main(void)
         CHECK(memcmp(c, b, 4 * n) == 0);
         dsp_fft_plan_destroy(pc);
     }
-    /* AUTO and A55 plans agree bit for bit (same kernels); A78 plans use
-     * radix-8 passes for float and must agree to rounding */
+    /* AUTO, A55 and A78 plans agree bit for bit (the two generated kernel
+     * sets have the same arithmetic); DSP_FFT_RADIX8 plans round
+     * differently and must agree to rounding */
     static const int sz[] = {32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 12, 48, 300, 1200, 1536};
     for (unsigned z = 0; z < sizeof sz / sizeof *sz; z++)
         for (int ty = 0; ty < 4; ty++)
             for (int dir = -1; dir <= 1; dir += 2) {
                 int nn = sz[z];
                 if (!dsp_fft_supported(nn, (dsp_fft_type)ty)) continue;
-                dsp_fft_plan *pp[3];
-                int16_t *y[3];
+                dsp_fft_plan *pp[4];
+                int16_t *y[4];
                 size_t bytes = 8 * (size_t)(nn + 2);
                 int16_t *xin = malloc(bytes);
                 for (size_t i = 0; i < bytes / 2; i++) xin[i] = (int16_t)((i * 7919) % 4001 - 2000);
                 int fl = ty == DSP_FFT_CF32 || ty == DSP_FFT_RF32;
                 if (fl)
                     for (size_t i = 0; i < bytes / 4; i++) ((float *)xin)[i] = (float)((i * 31) % 97) - 48;
-                for (int c = 0; c < 3; c++) {
-                    dsp_fft_opts oc = {-1, (dsp_fft_core)c};
+                for (int c = 0; c < 4; c++) {
+                    dsp_fft_opts oc = {-1, (dsp_fft_core)(c & 3), c == 3 ? DSP_FFT_RADIX8 : 0};
+                    if (c == 3) oc.core = DSP_FFT_CORE_AUTO;
                     pp[c] = dsp_fft_plan_create(nn, (dsp_fft_type)ty, (dsp_fft_dir)dir, &oc);
                     y[c] = calloc(1, bytes);
                     dsp_fft_execute(pp[c], xin, y[c]);
                 }
-                if (memcmp(y[0], y[1], bytes)) { printf("AUTO/A55 mismatch n=%d type=%d\n", nn, ty); fails++; }
+                if (memcmp(y[0], y[1], bytes) || memcmp(y[0], y[2], bytes)) {
+                    printf("AUTO/A55/A78 mismatch n=%d type=%d\n", nn, ty);
+                    fails++;
+                }
                 double sg = 0, er = 0;
                 for (size_t i = 0; i < bytes / (fl ? 4 : 2); i++) {
-                    double a = fl ? ((float *)y[0])[i] : y[0][i], b = fl ? ((float *)y[2])[i] : y[2][i];
+                    double a = fl ? ((float *)y[0])[i] : y[0][i], b = fl ? ((float *)y[3])[i] : y[3][i];
                     sg += a * a; er += (a - b) * (a - b);
                 }
                 if (er > 0 && 10 * log10(sg / er) < (fl ? 110 : 60)) {
-                    printf("A78 plan differs n=%d type=%d: %.1f dB\n", nn, ty, 10 * log10(sg / er));
+                    printf("radix-8 plan differs n=%d type=%d: %.1f dB\n", nn, ty, 10 * log10(sg / er));
                     fails++;
                 }
-                for (int c = 0; c < 3; c++) { free(y[c]); dsp_fft_plan_destroy(pp[c]); }
+                for (int c = 0; c < 4; c++) { free(y[c]); dsp_fft_plan_destroy(pp[c]); }
                 free(xin);
             }
     dsp_fft_plan_destroy(fw); dsp_fft_plan_destroy(iv);

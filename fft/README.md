@@ -25,18 +25,20 @@ dsp_fft_plan_destroy(p);
 
 ## Speed
 
-Cycles per transform from llvm-mca on the executed instruction stream of
-one transform (tools/fft_mca.py; no caches), against Arm RAN Acceleration
-Library 26.10 (NEON build, the same method):
+Cycles per transform from the executed instruction stream of one
+transform (tools/fft_mca.py; no caches): on the A55 under the issue rules
+measured on silicon (tools/a55sched.py HwMachine), on the out-of-order
+side llvm-mca's Neoverse-N1 model (an A76/A78-class core), against Arm RAN
+Acceleration Library 26.10 (NEON build, the same method):
 
-| | n | A55 cpu-dsp | A55 ArmRAL | A78 model cpu-dsp | A78 model ArmRAL |
+| | n | A55 cpu-dsp | A55 ArmRAL | N1 cpu-dsp | N1 ArmRAL |
 |---|---:|---:|---:|---:|---:|
-| cf32 | 1024 | 11174 | 36885 | 13562 | 15555 |
-| cf32 | 4096 | 50714 | 167179 | 63886 | 71594 |
-| cs16 | 1024 | 7791 | 44004 | 5721 | 18842 |
-| cs16 | 4096 | 35245 | 191990 | 26170 | 83720 |
-| cf32 DFT-s | 1200 | 15676 | 48315 | 17070 | 19759 |
-| cf32 DFT-s | 12 | 225 | 396 | 129 | 160 |
+| cf32 | 1024 | 15617 | 37264 | 6164 | 8302 |
+| cf32 | 4096 | 72248 | 166919 | 29082 | 37982 |
+| cs16 | 1024 | 9256 | 45110 | 3889 | 9962 |
+| cs16 | 4096 | 41554 | 194772 | 17655 | 44061 |
+| cf32 DFT-s | 1200 | 21291 | 49390 | 8617 | 11004 |
+| cf32 DFT-s | 12 | 203 | 387 | 73 | 112 |
 
 All sizes and types, the Neoverse-N1 model and accuracy: [docs/results.md](docs/results.md).
 How the A55 kernels are generated and why one kernel set serves both

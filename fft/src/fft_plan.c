@@ -1,8 +1,14 @@
 /* Plan creation, twiddle tables and the execute entry points. */
+#define _GNU_SOURCE        /* sched_getcpu */
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "fft_internal.h"
+#ifdef DSP_FFT_NEON
+#include <sched.h>
+#include "fft_kset.h"
+#endif
 
 static int ilog2(int n) { int l = 0; while ((1 << l) < n) l++; return l; }
 static int is_pow2(int n) { return n > 0 && (n & (n - 1)) == 0; }
@@ -207,6 +213,43 @@ static void build(dsp_fft_plan *p, struct arena *a)
     p->work = take(a, p->work_bytes);
 }
 
+/* AUTO plans: which CPUs are in-order (A53/A55/A510/A520 and A35), from
+ * the MIDR of each CPU in sysfs. Read once per plan; nothing global. */
+static void detect_cores(dsp_fft_plan *p)
+{
+    p->little = 0;
+    p->little_known = 0;
+#if defined(DSP_FFT_NEON) && defined(__linux__)
+    for (int c = 0; c < 64; c++) {
+        char path[96];
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/regs/identification/midr_el1", c);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        unsigned long long midr = 0;
+        if (fscanf(f, "%llx", &midr) == 1) {
+            unsigned part = (unsigned)(midr >> 4) & 0xfff, impl = (unsigned)(midr >> 24) & 0xff;
+            p->little_known = 1;
+            if (impl == 0x41 && (part == 0xd03 || part == 0xd04 || part == 0xd05 || part == 0xd46 ||
+                                 part == 0xd80))
+                p->little |= 1ull << c;
+        }
+        fclose(f);
+    }
+#endif
+}
+
+#ifdef DSP_FFT_NEON
+const struct fft_kset *fft_kset_for(const dsp_fft_plan *p)
+{
+    if (p->radix8) return NULL;
+    if (p->core == DSP_FFT_CORE_A55) return &fft_kset_a55;
+    if (p->core == DSP_FFT_CORE_A78) return &fft_kset_big;
+    if (!p->little_known) return &fft_kset_a55;
+    int c = sched_getcpu();
+    return c >= 0 && c < 64 && !(p->little >> c & 1) ? &fft_kset_big : &fft_kset_a55;
+}
+#endif
+
 dsp_fft_plan *dsp_fft_plan_create(int n, dsp_fft_type type, dsp_fft_dir dir,
                                   const dsp_fft_opts *opts)
 {
@@ -229,7 +272,9 @@ dsp_fft_plan *dsp_fft_plan_create(int n, dsp_fft_type type, dsp_fft_dir dir,
     }
     p->scale = ldexpf(1.0f, -p->shift);
     int r[FFT_MAXST];
-    p->ns = factor(p->nc, r, p->core == DSP_FFT_CORE_A78);
+    p->radix8 = opts && (opts->flags & DSP_FFT_RADIX8);
+    p->ns = factor(p->nc, r, p->radix8);
+    detect_cores(p);
     p->engine = ENG_SCALAR;
 #ifdef DSP_FFT_NEON
     p->engine = ENG_F32;

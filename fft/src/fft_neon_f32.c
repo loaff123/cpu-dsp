@@ -13,7 +13,7 @@
  */
 #include <arm_neon.h>
 #include "fft_internal.h"
-#include "fft_a55.h"
+#include "fft_kset.h"
 
 typedef float32x4_t V;
 
@@ -362,14 +362,15 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
     }
     float *w[2] = {(float *)work, (float *)((char *)work + 8 * (size_t)nc + 64)};
     const struct fft_stage *st = p->st;
-    int a55 = p->core != DSP_FFT_CORE_A78;
+    const struct fft_kset *ks = fft_kset_for(p);
+    int a55 = ks != NULL;
     /* first pass */
     int m0 = st[0].m;
     if (m0 < 4) first4_small(in, itype, inverse, w[0], w[0] + nc, m0, st[0].tw);
     else if (itype == 0) {
         int p0 = 0;
-        if (a55 && m0 / 4 >= FFT_A55_F32_FIRST4_MIN) {
-            (inverse ? fft_a55_f32_first4i : fft_a55_f32_first4)(in, w[0], w[0] + nc, m0 / 4,
+        if (a55 && m0 / 4 >= ks->m_f32_first4) {
+            (inverse ? ks->f32_first4i : ks->f32_first4)(in, w[0], w[0] + nc, m0 / 4,
                                                                  st[0].tw, m0);
             p0 = m0 & ~3;
         }
@@ -378,15 +379,15 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
     int cur = 0;
     for (int k = 1; k < ns - 1; k++) {
         float *x = w[cur], *y = w[cur ^ 1];
-        if (a55 && st[k].r == 4 && st[k].s == 4 && st[k].m >= FFT_A55_F32_MID4S4_MIN) {
-            fft_a55_f32_mid4s4(x, y, st[k].m, st[k].tw, 16L * st[k].m, 4L * nc);
+        if (a55 && st[k].r == 4 && st[k].s == 4 && st[k].m >= ks->m_f32_mid4s4) {
+            ks->f32_mid4s4(x, y, st[k].m, st[k].tw, 16L * st[k].m, 4L * nc);
             cur ^= 1;
             continue;
         }
-        if (a55 && st[k].r == 4 && st[k].s % 8 == 0 && st[k].s / 8 >= FFT_A55_F32_MID4Q_MIN) {
+        if (a55 && st[k].r == 4 && st[k].s % 8 == 0 && st[k].s / 8 >= ks->m_f32_mid4q) {
             long s_ = st[k].s, sm = 4L * s_ * st[k].m;
             for (int pp = 0; pp < st[k].m; pp++)
-                fft_a55_f32_mid4q(x + s_ * pp, y + 4 * s_ * pp, s_ / 8, st[k].tw + 8 * pp, sm,
+                ks->f32_mid4q(x + s_ * pp, y + 4 * s_ * pp, s_ / 8, st[k].tw + 8 * pp, sm,
                                   4L * nc, 4L * s_);
             cur ^= 1;
             continue;
@@ -394,15 +395,15 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
         if (a55 && (st[k].r == 3 || st[k].r == 5)) {
             int R = st[k].r;
             long s_ = st[k].s, sm = 4L * s_ * st[k].m;
-            if (s_ == 4 && st[k].m >= FFT_A55_F32_MID5S4_MIN && st[k].m >= FFT_A55_F32_MID3S4_MIN) {
-                (R == 3 ? fft_a55_f32_mid3s4 : fft_a55_f32_mid5s4)(x, y, st[k].m, st[k].tw, sm, 4L * nc);
+            if (s_ == 4 && st[k].m >= ks->m_f32_mid5s4 && st[k].m >= ks->m_f32_mid3s4) {
+                (R == 3 ? ks->f32_mid3s4 : ks->f32_mid5s4)(x, y, st[k].m, st[k].tw, sm, 4L * nc);
                 cur ^= 1;
                 continue;
             }
-            if (s_ >= 8 && s_ / 4 >= FFT_A55_F32_MID3Q_MIN && s_ / 4 >= FFT_A55_F32_MID5Q_MIN) {
+            if (s_ >= 8 && s_ / 4 >= ks->m_f32_mid3q && s_ / 4 >= ks->m_f32_mid5q) {
                 int ts = R == 3 ? 4 : 8;
                 for (int pp = 0; pp < st[k].m; pp++)
-                    (R == 3 ? fft_a55_f32_mid3q : fft_a55_f32_mid5q)(x + s_ * pp, y + R * s_ * pp, s_ / 4,
+                    (R == 3 ? ks->f32_mid3q : ks->f32_mid5q)(x + s_ * pp, y + R * s_ * pp, s_ / 4,
                                                                      st[k].tw + ts * pp, sm, 4L * nc, 4L * s_);
                 cur ^= 1;
                 continue;
@@ -420,18 +421,18 @@ void fft_f32_run(const dsp_fft_plan *p, const void *in, int itype, void *out, in
     static const last_fn tab[9][4] = {
         [2] = LROW(2), [3] = LROW(3), [4] = LROW(4), [5] = LROW(5), [8] = LROW(8)};
     const struct fft_stage *l = &st[ns - 1];
-    if (a55 && otype == 0 && l->r == 4 && l->s / 4 >= FFT_A55_F32_LAST4_MIN) {
-        (inverse ? fft_a55_f32_last4i : fft_a55_f32_last4)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
+    if (a55 && otype == 0 && l->r == 4 && l->s / 4 >= ks->m_f32_last4) {
+        (inverse ? ks->f32_last4i : ks->f32_last4)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
         return;
     }
-    if (a55 && otype == 0 && l->r == 8 && l->s / 4 >= FFT_A55_F32_LAST8_MIN) {
-        (inverse ? fft_a55_f32_last8i : fft_a55_f32_last8)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
+    if (a55 && otype == 0 && l->r == 8 && l->s / 4 >= ks->m_f32_last8) {
+        (inverse ? ks->f32_last8i : ks->f32_last8)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
         return;
     }
-    if (a55 && otype == 0 && (l->r == 3 || l->r == 5) && l->s / 4 >= FFT_A55_F32_LAST3_MIN &&
-        l->s / 4 >= FFT_A55_F32_LAST5_MIN) {
-        if (l->r == 3) (inverse ? fft_a55_f32_last3i : fft_a55_f32_last3)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
-        else (inverse ? fft_a55_f32_last5i : fft_a55_f32_last5)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
+    if (a55 && otype == 0 && (l->r == 3 || l->r == 5) && l->s / 4 >= ks->m_f32_last3 &&
+        l->s / 4 >= ks->m_f32_last5) {
+        if (l->r == 3) (inverse ? ks->f32_last3i : ks->f32_last3)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
+        else (inverse ? ks->f32_last5i : ks->f32_last5)(w[cur], out, l->s / 4, 4L * l->s, 4L * nc);
         return;
     }
     tab[l->r][2 * otype + inverse](w[cur], w[cur] + nc, out, l->s, scale);

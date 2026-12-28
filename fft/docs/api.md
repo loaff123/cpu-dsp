@@ -109,40 +109,34 @@ dsp_fft_plan_destroy(p);
 
 ## Kernel selection (Cortex-A55 / Cortex-A78)
 
-`dsp_fft_opts.core`, fixed per plan:
+The generated assembly exists twice, with identical arithmetic:
+
+| Set | Scheduled for | Where it wins |
+|---|---|---|
+| `fft_a55_*` | the Cortex-A55 issue rules measured on silicon (HwMachine): 128-bit loads split into LDR D + LDR X + INS | in-order cores |
+| `fft_big_*` | llvm-mca's A55 rules: LDR Q loads, fewer instructions | out-of-order cores (A76/A78/N1 class) |
+
+`dsp_fft_opts.core`:
 
 | Value | Kernels |
 |---|---|
-| `DSP_FFT_CORE_AUTO` (default) | generated, A55-scheduled assembly for the radix-3/4/5/8 passes, on every core |
-| `DSP_FFT_CORE_A55` | the same kernels and the same bits as AUTO |
-| `DSP_FFT_CORE_A78` | compiler-scheduled NEON intrinsics, radix-8 middle passes for powers of two (fewer passes, fewer loads and stores) |
+| `DSP_FFT_CORE_AUTO` (default) | per call: `fft_a55_*` on an in-order core, `fft_big_*` otherwise |
+| `DSP_FFT_CORE_A55` | always `fft_a55_*` |
+| `DSP_FFT_CORE_A78` | always `fft_big_*` |
 
-The choice is per plan and never made behind the caller's back, for two
-reasons:
+Because the two sets compute exactly the same operations in the same
+order, every choice gives the same bits (test_fft_api checks AUTO, A55 and
+A78 plans on every type and 14 sizes). AUTO's per-call choice is
+therefore safe on big.LITTLE systems: a thread that migrates between an
+A55 and an A78 core, even in the middle of a batch, only changes speed.
+The choice costs one `sched_getcpu()` per transform (an rseq read in
+glibc >= 2.35, a system call before) and a bit test in a mask the plan
+built from each CPU's MIDR in sysfs; without sysfs AUTO uses the A55 set.
 
-1. **Determinism.** The radix-8 plan rounds differently (138 dB apart,
-   but not the same bits). Choosing kernels per call by the core the
-   thread happens to run on would make a big.LITTLE system's results
-   depend on scheduling. A plan's output depends only on the plan and
-   the input.
-2. **The default is good on both cores.** Software pipelining for the
-   in-order A55 costs nothing on an out-of-order core: on the llvm-mca
-   Cortex-A78 model the A55 kernels are within 0.5% of the
-   compiler-scheduled radix-4 kernels and 5-7% faster on the Neoverse-N1
-   model (an A76/A78-class core; LLVM 21's `-mcpu=cortex-a78` uses the
-   Cortex-A57 scheduling model, so N1 is the closer reference). The
-   radix-8 A78 plan gains another 8-9% on the A78 model and 2-3% on N1
-   (1024 and 4096 points), and loses 40% on the A55. For the DFT-s-OFDM
-   sizes (radix 3 and 5) the A55 assembly is 18-24% faster on the A55
-   and 3-6% slower on the A78 model (N1 within 3%) than the C kernels;
-   AUTO keeps the assembly, A78 plans the C kernels.
-
-So threads that may migrate between A55 and A78 cores use AUTO: no
-detection, nothing to go stale after a migration, no per-call cost, and
-results that do not depend on the core.
-Threads pinned to big cores can create their plans with
-`DSP_FFT_CORE_A78`. Q15 power-of-two plans use the same factorisation
-for every choice, so cs16/rs16 results are identical across choices.
+`opts.flags = DSP_FFT_RADIX8` builds float power-of-two plans from radix-8
+passes in compiler-scheduled NEON: 8-9% faster than `fft_big_*` on the
+cortex-a78 model, 2-3% on neoverse-n1, much slower on the A55, and it
+rounds differently (138 dB apart), so it is an explicit choice.
 
 ## Build options
 
