@@ -19,9 +19,12 @@ Features:
   per-block noise variance or per-symbol SINR to `int8` or `int16` LLRs at
   cpu-fec's scale (4 x natural LLR, positive = bit 0, +-127), on an
   absolute scale so HARQ soft combining works;
+- an optional approximate (slope-1, ArmRAL-style) QAM demapper,
+  `dsp_demod_llr_*_approx`, for the fastest path;
 - descrambling fused into demapping (scrambling sequence as packed input);
 - hard decisions and EVM;
-- NEON kernels for Cortex-A55/A78, bit-identical to the portable C path.
+- NEON kernels for Cortex-A55/A78 and generated A55-scheduled assembly for
+  the QAM demappers, bit-identical to the portable C path.
 
 ```c
 #include "dsp/modem.h"
