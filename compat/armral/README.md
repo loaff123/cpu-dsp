@@ -18,7 +18,8 @@ code, modulation, sequences, block scaling, FFT fallback engine, DCT).
 - Portable: the scalar C path builds and passes the golden-vector test on
   x86 and in scalar AArch64 builds; NEON (and cpu-fec's Cortex-A55
   assembly) on Arm.
-- Speed on Cortex-A55 / A78 class cores: `docs/performance.md`.
+- Speed on Cortex-A55 / A78 class cores: `docs/performance.md`;
+  verification results: `docs/results.md`.
 
 ## Build
 
