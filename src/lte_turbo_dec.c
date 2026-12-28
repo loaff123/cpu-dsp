@@ -271,13 +271,22 @@ static inline __m128i sse_sra8(__m128i a, int n)
 TDECL(a55)
 TDECL(a78)
 #undef TDECL
+/* forward without the alpha stores: the checkpoint pass of segmented SISO */
+void lte_a55_fwn16(const int16_t *L, const int16_t *La, const int16_t *B, long M, int16_t st[8][8],
+                   int16_t *alpha);
+void lte_a55_fwn8(const int8_t *L, const int8_t *La, const int8_t *B, long M, int8_t st[8][16],
+                  int8_t *alpha);
 static _Thread_local int lte_big;
 #define T_ASM_FW (lte_big ? lte_a78_fw16 : lte_a55_fw16)
 #define T_ASM_BW (lte_big ? lte_a78_bw16 : lte_a55_bw16)
+#define T_ASM_FWN lte_a55_fwn16
+#define TSEG_ON 1
 #endif
 #include "lte_turbo_kernel.inc"
 #undef T_ASM_FW
 #undef T_ASM_BW
+#undef T_ASM_FWN
+#undef TSEG_ON
 #undef TW
 #undef TT
 #undef T_MINV
@@ -315,10 +324,14 @@ static _Thread_local int lte_big;
 #if NR5G_NEON && defined(__aarch64__)
 #define T_ASM_FW (lte_big ? lte_a78_fw8 : lte_a55_fw8)
 #define T_ASM_BW (lte_big ? lte_a78_bw8 : lte_a55_bw8)
+#define T_ASM_FWN lte_a55_fwn8
+#define TSEG_ON (lte_turbo_mode & LTE_MODE_SEG8)
 #endif
 #include "lte_turbo_kernel.inc"
 #undef T_ASM_FW
 #undef T_ASM_BW
+#undef T_ASM_FWN
+#undef TSEG_ON
 #undef TW
 #undef TT
 #undef T_MINV

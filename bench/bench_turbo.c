@@ -24,6 +24,8 @@ int main(int argc, char **argv)
         lte_turbo_mode = 2;
     if (getenv("CPUFEC_TURBO_FULLALPHA") && atoi(getenv("CPUFEC_TURBO_FULLALPHA")))
         lte_turbo_mode |= 4;   /* AArch64: store all alpha (no segments), for A/B timing */
+    if (getenv("CPUFEC_TURBO_SEG8") && atoi(getenv("CPUFEC_TURBO_SEG8")))
+        lte_turbo_mode |= 8;   /* AArch64: segmented alpha for int8 too */
     int bits = getenv("CPUFEC_TURBO_BITS") ? atoi(getenv("CPUFEC_TURBO_BITS")) : 16;
     static const int Ks[] = {40, 512, 1024, 2048, 4096, 6144};
     struct lte_turbo_dec *dec = lte_turbo_dec_new();

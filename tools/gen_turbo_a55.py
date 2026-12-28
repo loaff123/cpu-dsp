@@ -60,6 +60,7 @@ class Gen:
         s.E = '8h' if bits == 16 else '16b'
         s.narrow = bits == 8
         s.split = ''
+        s.store = True
 
     def v(s, b, mn, d, *srcs, imm=None):
         E = s.E
@@ -139,7 +140,8 @@ class Gen:
             do_norm = normed and (not last_norm_only or u == U - 1)
             nl = s.norm(b, nl, '%d' % u, do_norm)
             for k in range(8):
-                s.st(b, nl[k], 'al', (8 * u + k) * 16)
+                if s.store:
+                    s.st(b, nl[k], 'al', (8 * u + k) * 16)
             cur = nl
         s.rename(b, cur)
         s.ptr_steps(b, (('L', 16 * U), ('La', 16 * U), ('B', 16 * U), ('al', 128 * U)))
@@ -278,7 +280,8 @@ def gen(bits, kind):
         fixed.update({'MINV': 'v8', 'LEN': 'v9', 'LEP': 'v10'})
         nv = 11
     vpool = ['v%d' % r for r in range(nv, 32)]
-    build = g.fw_block if kind == 'fw' else g.bw_block
+    g.store = kind != 'fwn'     # fwn: forward without alpha stores (checkpoint pass)
+    build = g.bw_block if kind == 'bw' else g.fw_block
     if bits == 16:
         mains = [(8, True, True)]
         tail = (1, False, False)
@@ -358,7 +361,9 @@ def main():
                'Cortex-A55 (llvm-mca rules)'),
            '#if defined(__aarch64__) && !defined(NR5G_NO_SIMD)', '\t.text']
     import multiprocessing
-    jobs = [(bits, kind) for bits in (16, 8) for kind in ('fw', 'bw')]
+    jobs = [(bits, kind) for bits in (16, 8) for kind in ('fw', 'bw') + (('fwn',) if TARGET == 'a55' else ())]
+    if os.environ.get('GEN_KINDS'):            # e.g. GEN_KINDS=fwn: only those
+        jobs = [j for j in jobs if j[1] in os.environ['GEN_KINDS'].split(',')]
     with multiprocessing.Pool(int(os.environ.get('GEN_JOBS', 0)) or None) as pool:
         res = pool.starmap(gen, jobs)
     for (bits, kind), (L, c, tc) in zip(jobs, res):

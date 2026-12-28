@@ -1963,6 +1963,669 @@ lte_a55_bw8:	// 91.0 cycles per step (silicon model), 1-step body
 	ret
 	.size	lte_a55_bw8, .-lte_a55_bw8
 
+	.p2align	4
+	.globl	lte_a55_fwn16
+	.hidden	lte_a55_fwn16
+	.type	lte_a55_fwn16, %function
+lte_a55_fwn16:	// 30.5 cycles per step (silicon model), 8-step body
+	stp	d8, d9, [sp, #-64]!
+	stp	d10, d11, [sp, #16]
+	stp	d12, d13, [sp, #32]
+	stp	d14, d15, [sp, #48]
+	ldp	q0, q1, [x4]
+	ldp	q2, q3, [x4, #32]
+	ldp	q4, q5, [x4, #64]
+	ldp	q6, q7, [x4, #96]
+	lsr	x9, x3, #3
+	cbz	x9, 2f
+1:
+	ldr	x12, [x0, #8]
+	ldr	d8, [x1, #0]
+	ldr	d14, [x0, #16]
+	ldr	d10, [x2, #0]
+	ldr	x15, [x0, #24]
+	ldr	d9, [x0, #0]
+	ldr	x11, [x1, #8]
+	ldr	x13, [x2, #8]
+	ldr	d15, [x2, #16]
+	ins	v9.d[1], x12
+	ldr	d29, [x1, #48]
+	ins	v10.d[1], x13
+	ldr	d22, [x1, #32]
+	ins	v8.d[1], x11
+	ldr	x16, [x2, #24]
+	ldr	x17, [x0, #40]
+	ldr	d21, [x0, #32]
+	ins	v14.d[1], x15
+	ldr	d23, [x2, #32]
+	sqadd	v11.8h, v9.8h, v8.8h
+	ldr	x11, [x1, #40]
+	ins	v15.d[1], x16
+	ldr	d13, [x1, #16]
+	ldr	x14, [x1, #24]
+	ins	v21.d[1], x17
+	sqsub	v16.8h, v11.8h, v10.8h
+	ldr	x13, [x0, #56]
+	sqadd	v12.8h, v11.8h, v10.8h
+	ldr	d30, [x0, #48]
+	ins	v13.d[1], x14
+	ldr	x14, [x1, #56]
+	ins	v22.d[1], x11
+	ldr	x12, [x2, #40]
+	sqadd	v10.8h, v5.8h, v16.8h
+	ldr	x16, [x0, #72]
+	sqadd	v25.8h, v21.8h, v22.8h
+	ldr	d21, [x0, #64]
+	sqadd	v17.8h, v14.8h, v13.8h
+	ins	v30.d[1], x13
+	ins	v29.d[1], x14
+	ldr	d13, [x1, #64]
+	sqadd	v11.8h, v0.8h, v12.8h
+	ldr	x13, [x0, #88]
+	sqadd	v8.8h, v30.8h, v29.8h
+	ldr	x17, [x1, #72]
+	sqadd	v20.8h, v17.8h, v15.8h
+	sqsub	v26.8h, v5.8h, v16.8h
+	ins	v21.d[1], x16
+	sqsub	v18.8h, v6.8h, v12.8h
+	ins	v13.d[1], x17
+	sqsub	v9.8h, v0.8h, v12.8h
+	ins	v23.d[1], x12
+	sqadd	v30.8h, v21.8h, v13.8h
+	ldr	d21, [x1, #80]
+	sqsub	v17.8h, v17.8h, v15.8h
+	ldr	d13, [x0, #80]
+	sqsub	v29.8h, v1.8h, v12.8h
+	ldr	x12, [x1, #88]
+	sqsub	v19.8h, v3.8h, v16.8h
+	sqsub	v27.8h, v4.8h, v16.8h
+	sqadd	v28.8h, v25.8h, v23.8h
+	ins	v21.d[1], x12
+	sqadd	v24.8h, v2.8h, v16.8h
+	ins	v13.d[1], x13
+	sqsub	v0.8h, v7.8h, v12.8h
+	smax	v11.8h, v11.8h, v29.8h
+	subs	x9, x9, #1
+	sqadd	v29.8h, v13.8h, v21.8h
+	ldr	x15, [x2, #56]
+	sqadd	v13.8h, v4.8h, v16.8h
+	sqadd	v21.8h, v6.8h, v12.8h
+	sqsub	v6.8h, v2.8h, v16.8h
+	ldr	x16, [x1, #104]
+	sqadd	v4.8h, v3.8h, v16.8h
+	sqadd	v2.8h, v1.8h, v12.8h
+	sqadd	v3.8h, v7.8h, v12.8h
+	smax	v1.8h, v6.8h, v4.8h
+	ldr	d22, [x2, #64]
+	smax	v6.8h, v27.8h, v10.8h
+	ldr	d12, [x0, #96]
+	smax	v27.8h, v13.8h, v26.8h
+	ldr	x11, [x2, #72]
+	sqsub	v10.8h, v6.8h, v20.8h
+	smax	v13.8h, v24.8h, v19.8h
+	smax	v19.8h, v18.8h, v3.8h
+	ldr	x17, [x2, #104]
+	smax	v18.8h, v9.8h, v2.8h
+	sqadd	v26.8h, v11.8h, v20.8h
+	sqadd	v2.8h, v18.8h, v17.8h
+	sqsub	v9.8h, v18.8h, v17.8h
+	sqadd	v6.8h, v6.8h, v20.8h
+	sqsub	v3.8h, v19.8h, v17.8h
+	smax	v18.8h, v21.8h, v0.8h
+	ldr	x14, [x2, #88]
+	sqadd	v19.8h, v19.8h, v17.8h
+	sqsub	v11.8h, v11.8h, v20.8h
+	ldr	d31, [x2, #48]
+	sqadd	v0.8h, v1.8h, v20.8h
+	sqadd	v21.8h, v13.8h, v17.8h
+	sqsub	v24.8h, v1.8h, v20.8h
+	sqsub	v1.8h, v18.8h, v20.8h
+	sqadd	v18.8h, v18.8h, v20.8h
+	sqsub	v13.8h, v13.8h, v17.8h
+	sqadd	v20.8h, v27.8h, v17.8h
+	sqsub	v27.8h, v27.8h, v17.8h
+	ldr	d15, [x2, #80]
+	sqsub	v17.8h, v25.8h, v23.8h
+	smax	v23.8h, v26.8h, v24.8h
+	smax	v25.8h, v9.8h, v21.8h
+	smax	v9.8h, v2.8h, v13.8h
+	smax	v24.8h, v10.8h, v18.8h
+	smax	v26.8h, v11.8h, v0.8h
+	smax	v21.8h, v27.8h, v19.8h
+	ldr	d4, [x2, #96]
+	smax	v0.8h, v20.8h, v3.8h
+	sqsub	v3.8h, v23.8h, v28.8h
+	smax	v27.8h, v6.8h, v1.8h
+	sqadd	v18.8h, v0.8h, v17.8h
+	ins	v31.d[1], x15
+	sqadd	v6.8h, v23.8h, v28.8h
+	sqsub	v19.8h, v26.8h, v17.8h
+	sqsub	v23.8h, v21.8h, v28.8h
+	sqsub	v1.8h, v0.8h, v17.8h
+	sqsub	v13.8h, v25.8h, v28.8h
+	sqadd	v20.8h, v27.8h, v28.8h
+	sqadd	v10.8h, v9.8h, v17.8h
+	sqsub	v0.8h, v9.8h, v17.8h
+	ldr	x15, [x0, #104]
+	sqsub	v11.8h, v27.8h, v28.8h
+	sqadd	v2.8h, v21.8h, v28.8h
+	ins	v15.d[1], x14
+	sqadd	v27.8h, v25.8h, v28.8h
+	sqadd	v14.8h, v8.8h, v31.8h
+	ldr	d7, [x1, #96]
+	sqadd	v21.8h, v24.8h, v17.8h
+	smax	v28.8h, v6.8h, v23.8h
+	sqadd	v25.8h, v26.8h, v17.8h
+	sqsub	v9.8h, v24.8h, v17.8h
+	smax	v26.8h, v27.8h, v11.8h
+	smax	v17.8h, v0.8h, v21.8h
+	smax	v23.8h, v3.8h, v2.8h
+	smax	v11.8h, v25.8h, v1.8h
+	sqsub	v24.8h, v8.8h, v31.8h
+	ins	v22.d[1], x11
+	smax	v6.8h, v10.8h, v9.8h
+	smax	v10.8h, v19.8h, v18.8h
+	add	x5, x5, #1024
+	sqadd	v8.8h, v6.8h, v24.8h
+	ins	v7.d[1], x16
+	sqadd	v3.8h, v10.8h, v14.8h
+	smax	v27.8h, v13.8h, v20.8h
+	ins	v4.d[1], x17
+	sqsub	v31.8h, v23.8h, v24.8h
+	sqadd	v5.8h, v30.8h, v22.8h
+	sqsub	v1.8h, v10.8h, v14.8h
+	sqsub	v10.8h, v30.8h, v22.8h
+	sqadd	v13.8h, v27.8h, v24.8h
+	sqsub	v19.8h, v27.8h, v24.8h
+	ins	v12.d[1], x15
+	sqadd	v21.8h, v23.8h, v24.8h
+	sqsub	v23.8h, v26.8h, v14.8h
+	sqadd	v27.8h, v17.8h, v14.8h
+	sqsub	v0.8h, v11.8h, v24.8h
+	ldr	x12, [x0, #120]
+	sqsub	v18.8h, v6.8h, v24.8h
+	sqadd	v20.8h, v12.8h, v7.8h
+	sqadd	v9.8h, v26.8h, v14.8h
+	smax	v30.8h, v21.8h, v18.8h
+	sqadd	v25.8h, v11.8h, v24.8h
+	ldr	x13, [x2, #120]
+	sqsub	v2.8h, v17.8h, v14.8h
+	sqadd	v24.8h, v28.8h, v14.8h
+	smax	v22.8h, v25.8h, v19.8h
+	sqsub	v12.8h, v28.8h, v14.8h
+	smax	v17.8h, v3.8h, v23.8h
+	smax	v23.8h, v31.8h, v8.8h
+	smax	v14.8h, v12.8h, v27.8h
+	smax	v18.8h, v24.8h, v2.8h
+	sqadd	v31.8h, v14.8h, v10.8h
+	sqadd	v16.8h, v29.8h, v15.8h
+	sqadd	v21.8h, v22.8h, v10.8h
+	sqsub	v2.8h, v22.8h, v10.8h
+	ldr	d6, [x2, #112]
+	smax	v28.8h, v0.8h, v13.8h
+	smax	v13.8h, v1.8h, v9.8h
+	sqadd	v24.8h, v23.8h, v5.8h
+	sqadd	v7.8h, v20.8h, v4.8h
+	sqsub	v0.8h, v14.8h, v10.8h
+	sqsub	v9.8h, v17.8h, v5.8h
+	sqadd	v3.8h, v18.8h, v5.8h
+	sqsub	v12.8h, v30.8h, v10.8h
+	sqadd	v1.8h, v17.8h, v5.8h
+	sqsub	v19.8h, v18.8h, v5.8h
+	sqsub	v27.8h, v13.8h, v10.8h
+	smax	v14.8h, v24.8h, v9.8h
+	sqadd	v8.8h, v28.8h, v5.8h
+	sqadd	v25.8h, v30.8h, v10.8h
+	sqsub	v18.8h, v28.8h, v5.8h
+	ldr	d26, [x0, #112]
+	sqadd	v22.8h, v13.8h, v10.8h
+	sqsub	v30.8h, v23.8h, v5.8h
+	sqsub	v9.8h, v29.8h, v15.8h
+	smax	v17.8h, v31.8h, v2.8h
+	ldr	d11, [x1, #112]
+	smax	v24.8h, v12.8h, v22.8h
+	smax	v28.8h, v0.8h, v21.8h
+	ldr	x11, [x1, #120]
+	smax	v23.8h, v25.8h, v27.8h
+	add	x1, x1, #128
+	smax	v13.8h, v30.8h, v1.8h
+	smax	v5.8h, v3.8h, v18.8h
+	ins	v26.d[1], x12
+	sqadd	v3.8h, v17.8h, v9.8h
+	sqsub	v2.8h, v13.8h, v9.8h
+	smax	v10.8h, v19.8h, v8.8h
+	sqadd	v31.8h, v23.8h, v9.8h
+	sqsub	v19.8h, v23.8h, v9.8h
+	sqadd	v25.8h, v28.8h, v16.8h
+	sqadd	v27.8h, v13.8h, v9.8h
+	sqsub	v0.8h, v14.8h, v16.8h
+	sqadd	v1.8h, v14.8h, v16.8h
+	sqadd	v22.8h, v10.8h, v9.8h
+	add	x2, x2, #128
+	sqsub	v30.8h, v28.8h, v16.8h
+	sqsub	v21.8h, v24.8h, v16.8h
+	ins	v11.d[1], x11
+	sqadd	v12.8h, v24.8h, v16.8h
+	sqadd	v18.8h, v5.8h, v16.8h
+	smax	v23.8h, v3.8h, v2.8h
+	sqsub	v29.8h, v5.8h, v16.8h
+	smax	v14.8h, v18.8h, v21.8h
+	sqsub	v13.8h, v20.8h, v4.8h
+	sqsub	v8.8h, v10.8h, v9.8h
+	sqadd	v5.8h, v26.8h, v11.8h
+	smax	v24.8h, v30.8h, v1.8h
+	smax	v28.8h, v22.8h, v19.8h
+	sqsub	v15.8h, v17.8h, v9.8h
+	ins	v6.d[1], x13
+	smax	v10.8h, v29.8h, v12.8h
+	sqsub	v30.8h, v14.8h, v7.8h
+	sqadd	v2.8h, v23.8h, v13.8h
+	smax	v16.8h, v25.8h, v0.8h
+	sqsub	v0.8h, v10.8h, v13.8h
+	smax	v4.8h, v15.8h, v27.8h
+	smax	v20.8h, v8.8h, v31.8h
+	smax	v15.8h, v0.8h, v2.8h
+	sqsub	v21.8h, v23.8h, v13.8h
+	sqsub	v17.8h, v24.8h, v13.8h
+	sqadd	v31.8h, v14.8h, v7.8h
+	sqadd	v9.8h, v10.8h, v13.8h
+	sqadd	v11.8h, v5.8h, v6.8h
+	sqadd	v8.8h, v4.8h, v7.8h
+	sqadd	v19.8h, v24.8h, v13.8h
+	sqsub	v29.8h, v28.8h, v13.8h
+	sqsub	v22.8h, v20.8h, v7.8h
+	sqsub	v26.8h, v5.8h, v6.8h
+	smax	v24.8h, v30.8h, v8.8h
+	sqsub	v1.8h, v4.8h, v7.8h
+	smax	v23.8h, v29.8h, v19.8h
+	sqadd	v12.8h, v20.8h, v7.8h
+	sqsub	v18.8h, v16.8h, v7.8h
+	smax	v27.8h, v9.8h, v21.8h
+	sqadd	v19.8h, v23.8h, v11.8h
+	sqadd	v25.8h, v16.8h, v7.8h
+	sqsub	v5.8h, v24.8h, v26.8h
+	sqsub	v0.8h, v15.8h, v11.8h
+	sqadd	v3.8h, v28.8h, v13.8h
+	smax	v28.8h, v12.8h, v18.8h
+	smax	v20.8h, v31.8h, v1.8h
+	sqsub	v7.8h, v28.8h, v11.8h
+	sqadd	v14.8h, v28.8h, v11.8h
+	smax	v10.8h, v22.8h, v25.8h
+	smax	v16.8h, v3.8h, v17.8h
+	sqadd	v12.8h, v27.8h, v26.8h
+	sqadd	v29.8h, v15.8h, v11.8h
+	sqadd	v9.8h, v20.8h, v11.8h
+	sqsub	v21.8h, v10.8h, v26.8h
+	sqsub	v4.8h, v23.8h, v11.8h
+	sqadd	v30.8h, v24.8h, v26.8h
+	sqsub	v2.8h, v16.8h, v26.8h
+	sqsub	v6.8h, v20.8h, v11.8h
+	smax	v3.8h, v12.8h, v21.8h
+	smax	v28.8h, v0.8h, v14.8h
+	smax	v22.8h, v9.8h, v4.8h
+	eor	v0.16b, v0.16b, v0.16b
+	smax	v31.8h, v30.8h, v2.8h
+	sqsub	v13.8h, v27.8h, v26.8h
+	sqadd	v18.8h, v16.8h, v26.8h
+	smax	v20.8h, v6.8h, v19.8h
+	sqadd	v8.8h, v10.8h, v26.8h
+	smax	v25.8h, v5.8h, v18.8h
+	smax	v17.8h, v29.8h, v7.8h
+	sqsub	v6.8h, v25.8h, v22.8h
+	sqsub	v4.8h, v20.8h, v22.8h
+	smax	v1.8h, v13.8h, v8.8h
+	add	x0, x0, #128
+	sqsub	v7.8h, v17.8h, v22.8h
+	sqsub	v2.8h, v31.8h, v22.8h
+	sqsub	v5.8h, v3.8h, v22.8h
+	sqsub	v1.8h, v1.8h, v22.8h
+	sqsub	v3.8h, v28.8h, v22.8h
+	b.ne	1b
+2:
+	ands	x9, x3, #7
+	b.eq	4f
+3:
+	ldr	q8, [x0, #0]
+	add	x0, x0, #16
+	add	x5, x5, #128
+	subs	x9, x9, #1
+	ldr	q9, [x1, #0]
+	add	x1, x1, #16
+	ldr	q10, [x2, #0]
+	add	x2, x2, #16
+	sqadd	v11.8h, v8.8h, v9.8h
+	sqadd	v12.8h, v11.8h, v10.8h
+	sqsub	v13.8h, v11.8h, v10.8h
+	sqadd	v14.8h, v0.8h, v12.8h
+	sqsub	v15.8h, v1.8h, v12.8h
+	sqsub	v16.8h, v0.8h, v12.8h
+	sqadd	v17.8h, v1.8h, v12.8h
+	sqsub	v18.8h, v2.8h, v13.8h
+	sqadd	v19.8h, v3.8h, v13.8h
+	sqadd	v20.8h, v2.8h, v13.8h
+	sqsub	v21.8h, v3.8h, v13.8h
+	sqadd	v22.8h, v4.8h, v13.8h
+	sqsub	v23.8h, v5.8h, v13.8h
+	sqsub	v24.8h, v4.8h, v13.8h
+	sqadd	v25.8h, v5.8h, v13.8h
+	sqsub	v26.8h, v6.8h, v12.8h
+	sqadd	v27.8h, v7.8h, v12.8h
+	sqadd	v28.8h, v6.8h, v12.8h
+	sqsub	v29.8h, v7.8h, v12.8h
+	smax	v0.8h, v14.8h, v15.8h
+	smax	v4.8h, v16.8h, v17.8h
+	smax	v1.8h, v18.8h, v19.8h
+	smax	v5.8h, v20.8h, v21.8h
+	smax	v2.8h, v22.8h, v23.8h
+	smax	v6.8h, v24.8h, v25.8h
+	smax	v3.8h, v26.8h, v27.8h
+	smax	v7.8h, v28.8h, v29.8h
+	b.ne	3b
+4:
+	stp	q0, q1, [x4]
+	stp	q2, q3, [x4, #32]
+	stp	q4, q5, [x4, #64]
+	stp	q6, q7, [x4, #96]
+	ldp	d10, d11, [sp, #16]
+	ldp	d12, d13, [sp, #32]
+	ldp	d14, d15, [sp, #48]
+	ldp	d8, d9, [sp], #64
+	ret
+	.size	lte_a55_fwn16, .-lte_a55_fwn16
+
+	.p2align	4
+	.globl	lte_a55_fwn8
+	.hidden	lte_a55_fwn8
+	.type	lte_a55_fwn8, %function
+lte_a55_fwn8:	// 45.2 cycles per step (silicon model), 4-step body
+	stp	d8, d9, [sp, #-64]!
+	stp	d10, d11, [sp, #16]
+	stp	d12, d13, [sp, #32]
+	stp	d14, d15, [sp, #48]
+	ldp	q0, q1, [x4]
+	ldp	q2, q3, [x4, #32]
+	ldp	q4, q5, [x4, #64]
+	ldp	q6, q7, [x4, #96]
+	lsr	x9, x3, #2
+	cbz	x9, 2f
+1:
+	ldr	d8, [x1, #0]
+	ldr	x11, [x1, #8]
+	ldr	d9, [x0, #0]
+	ldr	x12, [x0, #8]
+	ldr	d10, [x2, #0]
+	ldr	x13, [x2, #8]
+	ins	v9.d[1], x12
+	ins	v8.d[1], x11
+	ldr	x14, [x0, #24]
+	sqadd	v11.16b, v9.16b, v8.16b
+	ins	v10.d[1], x13
+	ldr	x12, [x2, #40]
+	ldr	d13, [x1, #16]
+	sqsub	v14.16b, v11.16b, v10.16b
+	ldr	x16, [x2, #24]
+	sqadd	v12.16b, v11.16b, v10.16b
+	sqadd	v20.16b, v3.16b, v14.16b
+	ldr	x13, [x0, #56]
+	sqsub	v19.16b, v6.16b, v12.16b
+	sqsub	v27.16b, v4.16b, v14.16b
+	sqadd	v28.16b, v4.16b, v14.16b
+	sqsub	v22.16b, v5.16b, v14.16b
+	ldr	x17, [x0, #40]
+	sqadd	v29.16b, v1.16b, v12.16b
+	ldr	d16, [x2, #16]
+	sqadd	v18.16b, v7.16b, v12.16b
+	sqsub	v21.16b, v3.16b, v14.16b
+	ldr	x15, [x1, #24]
+	sqsub	v17.16b, v1.16b, v12.16b
+	smax	v3.16b, v19.16b, v18.16b
+	subs	x9, x9, #1
+	sqadd	v31.16b, v6.16b, v12.16b
+	ins	v16.d[1], x16
+	sqsub	v9.16b, v2.16b, v14.16b
+	sqadd	v26.16b, v2.16b, v14.16b
+	sqadd	v25.16b, v5.16b, v14.16b
+	sqsub	v23.16b, v0.16b, v12.16b
+	ldr	d15, [x0, #16]
+	sqadd	v24.16b, v0.16b, v12.16b
+	ins	v13.d[1], x15
+	smax	v1.16b, v27.16b, v25.16b
+	ldr	x15, [x2, #56]
+	smax	v0.16b, v28.16b, v22.16b
+	smax	v4.16b, v24.16b, v17.16b
+	smax	v10.16b, v9.16b, v20.16b
+	smax	v8.16b, v26.16b, v21.16b
+	sqsub	v30.16b, v7.16b, v12.16b
+	ldr	d18, [x2, #32]
+	smax	v7.16b, v4.16b, v10.16b
+	ins	v15.d[1], x14
+	smax	v5.16b, v23.16b, v29.16b
+	smax	v11.16b, v31.16b, v30.16b
+	smax	v12.16b, v5.16b, v8.16b
+	smax	v2.16b, v0.16b, v3.16b
+	sqadd	v14.16b, v15.16b, v13.16b
+	ldr	d30, [x0, #32]
+	smax	v6.16b, v1.16b, v11.16b
+	smax	v21.16b, v7.16b, v2.16b
+	smax	v26.16b, v12.16b, v6.16b
+	sqadd	v31.16b, v14.16b, v16.16b
+	smax	v9.16b, v21.16b, v26.16b
+	sqsub	v19.16b, v14.16b, v16.16b
+	sqsub	v29.16b, v0.16b, v9.16b
+	ldr	x11, [x1, #40]
+	sqsub	v27.16b, v3.16b, v9.16b
+	sqsub	v24.16b, v10.16b, v9.16b
+	sqsub	v28.16b, v1.16b, v9.16b
+	sqadd	v12.16b, v29.16b, v19.16b
+	sqsub	v25.16b, v4.16b, v9.16b
+	sqsub	v2.16b, v27.16b, v19.16b
+	sqsub	v23.16b, v11.16b, v9.16b
+	ins	v18.d[1], x12
+	sqsub	v17.16b, v8.16b, v9.16b
+	sqsub	v7.16b, v25.16b, v31.16b
+	sqsub	v22.16b, v5.16b, v9.16b
+	ldr	d20, [x1, #32]
+	sqadd	v11.16b, v28.16b, v31.16b
+	sqadd	v1.16b, v27.16b, v19.16b
+	sqadd	v14.16b, v22.16b, v19.16b
+	sqadd	v6.16b, v24.16b, v31.16b
+	sqadd	v16.16b, v25.16b, v31.16b
+	ins	v30.d[1], x17
+	sqadd	v13.16b, v23.16b, v31.16b
+	sqsub	v26.16b, v17.16b, v19.16b
+	sqsub	v15.16b, v23.16b, v31.16b
+	sqsub	v8.16b, v29.16b, v19.16b
+	sqsub	v10.16b, v24.16b, v31.16b
+	smax	v25.16b, v11.16b, v15.16b
+	sqsub	v21.16b, v22.16b, v19.16b
+	smax	v3.16b, v7.16b, v6.16b
+	sqadd	v0.16b, v17.16b, v19.16b
+	ldr	d11, [x2, #48]
+	sqsub	v5.16b, v28.16b, v31.16b
+	smax	v9.16b, v8.16b, v1.16b
+	ins	v20.d[1], x11
+	smax	v28.16b, v16.16b, v10.16b
+	smax	v22.16b, v12.16b, v2.16b
+	smax	v4.16b, v21.16b, v0.16b
+	sqadd	v6.16b, v30.16b, v20.16b
+	smax	v17.16b, v4.16b, v25.16b
+	smax	v27.16b, v14.16b, v26.16b
+	smax	v24.16b, v28.16b, v9.16b
+	smax	v23.16b, v5.16b, v13.16b
+	smax	v31.16b, v3.16b, v22.16b
+	ldr	d12, [x0, #48]
+	smax	v29.16b, v27.16b, v23.16b
+	smax	v19.16b, v31.16b, v17.16b
+	smax	v7.16b, v24.16b, v29.16b
+	sqadd	v1.16b, v6.16b, v18.16b
+	smax	v21.16b, v7.16b, v19.16b
+	sqsub	v13.16b, v6.16b, v18.16b
+	sqsub	v14.16b, v25.16b, v21.16b
+	sqsub	v26.16b, v4.16b, v21.16b
+	sqsub	v10.16b, v23.16b, v21.16b
+	sqsub	v8.16b, v9.16b, v21.16b
+	sqadd	v30.16b, v14.16b, v1.16b
+	sqsub	v0.16b, v27.16b, v21.16b
+	sqsub	v18.16b, v14.16b, v1.16b
+	sqsub	v16.16b, v22.16b, v21.16b
+	ins	v12.d[1], x13
+	sqadd	v19.16b, v10.16b, v13.16b
+	sqsub	v15.16b, v28.16b, v21.16b
+	sqadd	v28.16b, v0.16b, v13.16b
+	sqsub	v2.16b, v3.16b, v21.16b
+	sqsub	v4.16b, v16.16b, v13.16b
+	sqadd	v24.16b, v15.16b, v1.16b
+	ldr	d5, [x1, #48]
+	sqsub	v9.16b, v26.16b, v1.16b
+	sqadd	v25.16b, v8.16b, v1.16b
+	sqadd	v31.16b, v2.16b, v13.16b
+	sqsub	v27.16b, v0.16b, v13.16b
+	ldr	x14, [x1, #56]
+	sqsub	v17.16b, v2.16b, v13.16b
+	smax	v2.16b, v9.16b, v30.16b
+	sqadd	v7.16b, v16.16b, v13.16b
+	sqsub	v3.16b, v8.16b, v1.16b
+	sqsub	v6.16b, v15.16b, v1.16b
+	sqadd	v20.16b, v26.16b, v1.16b
+	ins	v5.d[1], x14
+	smax	v26.16b, v31.16b, v4.16b
+	sqsub	v29.16b, v10.16b, v13.16b
+	smax	v10.16b, v6.16b, v25.16b
+	sqadd	v13.16b, v12.16b, v5.16b
+	smax	v14.16b, v24.16b, v3.16b
+	add	x0, x0, #64
+	smax	v15.16b, v27.16b, v19.16b
+	smax	v8.16b, v26.16b, v2.16b
+	smax	v21.16b, v20.16b, v18.16b
+	smax	v23.16b, v28.16b, v29.16b
+	smax	v22.16b, v17.16b, v7.16b
+	ins	v11.d[1], x15
+	smax	v0.16b, v10.16b, v23.16b
+	smax	v16.16b, v22.16b, v21.16b
+	smax	v1.16b, v14.16b, v15.16b
+	smax	v7.16b, v0.16b, v16.16b
+	smax	v17.16b, v1.16b, v8.16b
+	sqsub	v28.16b, v13.16b, v11.16b
+	smax	v29.16b, v17.16b, v7.16b
+	sqadd	v20.16b, v13.16b, v11.16b
+	sqsub	v31.16b, v10.16b, v29.16b
+	add	x2, x2, #64
+	sqsub	v9.16b, v22.16b, v29.16b
+	sqsub	v18.16b, v21.16b, v29.16b
+	sqsub	v6.16b, v2.16b, v29.16b
+	sqsub	v30.16b, v26.16b, v29.16b
+	sqadd	v17.16b, v9.16b, v20.16b
+	sqsub	v4.16b, v14.16b, v29.16b
+	sqsub	v12.16b, v30.16b, v28.16b
+	sqadd	v8.16b, v6.16b, v28.16b
+	sqadd	v3.16b, v4.16b, v20.16b
+	sqsub	v5.16b, v18.16b, v20.16b
+	sqsub	v24.16b, v31.16b, v28.16b
+	sqsub	v16.16b, v6.16b, v28.16b
+	add	x1, x1, #64
+	sqsub	v27.16b, v23.16b, v29.16b
+	sqsub	v25.16b, v15.16b, v29.16b
+	sqsub	v26.16b, v9.16b, v20.16b
+	smax	v29.16b, v17.16b, v5.16b
+	sqadd	v19.16b, v31.16b, v28.16b
+	sqsub	v7.16b, v4.16b, v20.16b
+	sqadd	v11.16b, v27.16b, v28.16b
+	sqsub	v13.16b, v27.16b, v28.16b
+	sqsub	v0.16b, v25.16b, v20.16b
+	sqadd	v1.16b, v30.16b, v28.16b
+	smax	v31.16b, v24.16b, v11.16b
+	sqadd	v22.16b, v25.16b, v20.16b
+	sqadd	v21.16b, v18.16b, v20.16b
+	smax	v30.16b, v19.16b, v13.16b
+	smax	v15.16b, v1.16b, v16.16b
+	smax	v10.16b, v7.16b, v22.16b
+	smax	v27.16b, v31.16b, v29.16b
+	smax	v14.16b, v12.16b, v8.16b
+	smax	v4.16b, v10.16b, v15.16b
+	smax	v2.16b, v3.16b, v0.16b
+	smax	v23.16b, v26.16b, v21.16b
+	smax	v6.16b, v2.16b, v14.16b
+	smax	v28.16b, v30.16b, v23.16b
+	smax	v18.16b, v4.16b, v27.16b
+	smax	v25.16b, v6.16b, v28.16b
+	smax	v9.16b, v25.16b, v18.16b
+	sqsub	v7.16b, v29.16b, v9.16b
+	add	x5, x5, #512
+	sqsub	v4.16b, v10.16b, v9.16b
+	sqsub	v6.16b, v31.16b, v9.16b
+	sqsub	v0.16b, v2.16b, v9.16b
+	sqsub	v1.16b, v14.16b, v9.16b
+	sqsub	v5.16b, v15.16b, v9.16b
+	sqsub	v2.16b, v30.16b, v9.16b
+	sqsub	v3.16b, v23.16b, v9.16b
+	b.ne	1b
+2:
+	ands	x9, x3, #3
+	b.eq	4f
+3:
+	ldr	q8, [x0, #0]
+	subs	x9, x9, #1
+	add	x5, x5, #128
+	add	x0, x0, #16
+	ldr	q9, [x1, #0]
+	add	x1, x1, #16
+	ldr	q10, [x2, #0]
+	add	x2, x2, #16
+	sqadd	v11.16b, v8.16b, v9.16b
+	sqadd	v12.16b, v11.16b, v10.16b
+	sqsub	v13.16b, v11.16b, v10.16b
+	sqsub	v14.16b, v1.16b, v12.16b
+	sqadd	v15.16b, v2.16b, v13.16b
+	sqadd	v16.16b, v7.16b, v12.16b
+	sqsub	v17.16b, v7.16b, v12.16b
+	sqadd	v18.16b, v3.16b, v13.16b
+	sqadd	v19.16b, v6.16b, v12.16b
+	sqsub	v20.16b, v2.16b, v13.16b
+	sqsub	v21.16b, v3.16b, v13.16b
+	sqadd	v22.16b, v4.16b, v13.16b
+	sqsub	v23.16b, v6.16b, v12.16b
+	sqsub	v24.16b, v5.16b, v13.16b
+	sqsub	v25.16b, v4.16b, v13.16b
+	sqsub	v26.16b, v0.16b, v12.16b
+	sqadd	v27.16b, v1.16b, v12.16b
+	sqadd	v28.16b, v0.16b, v12.16b
+	sqadd	v29.16b, v5.16b, v13.16b
+	smax	v30.16b, v19.16b, v17.16b
+	smax	v31.16b, v15.16b, v21.16b
+	smax	v8.16b, v20.16b, v18.16b
+	smax	v9.16b, v22.16b, v24.16b
+	smax	v11.16b, v28.16b, v14.16b
+	smax	v10.16b, v26.16b, v27.16b
+	smax	v7.16b, v23.16b, v16.16b
+	smax	v2.16b, v10.16b, v31.16b
+	smax	v3.16b, v9.16b, v7.16b
+	smax	v6.16b, v25.16b, v29.16b
+	smax	v4.16b, v11.16b, v8.16b
+	smax	v1.16b, v6.16b, v30.16b
+	smax	v0.16b, v4.16b, v3.16b
+	smax	v12.16b, v2.16b, v1.16b
+	smax	v5.16b, v0.16b, v12.16b
+	sqsub	v3.16b, v7.16b, v5.16b
+	sqsub	v7.16b, v30.16b, v5.16b
+	sqsub	v6.16b, v6.16b, v5.16b
+	sqsub	v4.16b, v10.16b, v5.16b
+	sqsub	v1.16b, v8.16b, v5.16b
+	sqsub	v0.16b, v11.16b, v5.16b
+	sqsub	v2.16b, v9.16b, v5.16b
+	sqsub	v5.16b, v31.16b, v5.16b
+	b.ne	3b
+4:
+	stp	q0, q1, [x4]
+	stp	q2, q3, [x4, #32]
+	stp	q4, q5, [x4, #64]
+	stp	q6, q7, [x4, #96]
+	ldp	d10, d11, [sp, #16]
+	ldp	d12, d13, [sp, #32]
+	ldp	d14, d15, [sp, #48]
+	ldp	d8, d9, [sp], #64
+	ret
+	.size	lte_a55_fwn8, .-lte_a55_fwn8
+
 #endif
 #if defined(__linux__) && defined(__ELF__)
 	.section	.note.GNU-stack,"",%progbits

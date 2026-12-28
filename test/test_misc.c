@@ -96,6 +96,7 @@ int main(void)
           fec_core_midr_big(0x413fd0c1) && fec_core_midr_big(0x610f0220) &&
           !fec_core_midr_big(0x51df805e), "midr classification");
     {
+        (void)fec_core_big();         /* initialise first: it reads CPUFEC_CORE */
         int f = fec_core_force;
         fec_core_force = -1;
         int old = nr5g_set_core(NR5G_CORE_BIG);

@@ -39,9 +39,14 @@ static void TN(siso)(const TT *L, const TT *La, const TT *B, int M, TT *ainit, T
      * alpha (int16; 8 K for int8) to 8 KB plus 128 bytes per segment. The
      * int16 kernels normalize every 8 steps counted from step 0 (forward)
      * and from step M (backward), so segments must start on multiples of
-     * 8 and M must be one. */
+     * 8 and M must be one. Only on in-order cores (lte_big == 0): their
+     * small L2 is what the full alpha array overflows; on out-of-order
+     * cores the recomputation would cost more than it saves. TSEG_ON:
+     * int16 only by default (its alpha is twice int8's; int8 scaled to six
+     * cores on silicon as it is). */
     enum { TSEG = 64 };
-    if (!(lte_turbo_mode & LTE_MODE_FULLALPHA) && M >= 2 * TSEG && (TNORM == 1 || M % 8 == 0)) {
+    if (!lte_big && !(lte_turbo_mode & LTE_MODE_FULLALPHA) && TSEG_ON && M >= 2 * TSEG &&
+        (TNORM == 1 || M % 8 == 0)) {
         const int nseg = (M + TSEG - 1) / TSEG;
         TT (*ck)[8][TW] = (TT (*)[8][TW])alpha;               /* checkpoints */
         TT *scr = alpha + (size_t)nseg * 8 * TW;              /* (TSEG + 1) x 8 x TW */
@@ -53,7 +58,7 @@ static void TN(siso)(const TT *L, const TT *La, const TT *B, int M, TT *ainit, T
         for (int g = 0; g < nseg; g++) {
             const int j0 = g * TSEG, n = M - j0 < TSEG ? M - j0 : TSEG;
             memcpy(ck[g], st, sizeof st);
-            T_ASM_FW(L + j0 * TW, La + j0 * TW, B + j0 * TW, n, st, scr + 8 * TW);
+            T_ASM_FWN(L + j0 * TW, La + j0 * TW, B + j0 * TW, n, st, scr + 8 * TW);
         }
         TT ae[8][TW], bs[8][TW];
         for (int s = 0; s < 8; s++)                           /* alpha at step M */
