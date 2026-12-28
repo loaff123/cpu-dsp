@@ -422,26 +422,29 @@ static void test_asm_exact(void)
             nv[k][l] = malloc(4 * N);
         }
     int ndiff = 0;
+    for (int set = 1; set <= 2; set++)   /* Cortex-A55 set, LDR Q set */
     for (unsigned c = 0; c < sizeof cfgs / sizeof cfgs[0]; c++)
         for (int algo = 0; algo < 2; algo++) {
             struct dsp_eq_cfg cfg = {cfgs[c][0], cfgs[c][1], algo, 1, 0};
+            eq_kernel_set = set;
             for (int k = 0; k < 2; k++) {
                 eq_use_asm = k == 0;
                 dsp_eq_mimo(&cfg, N, CCFA(y), CCFA(h), 0.05f, NULL,
                             CFA(x[k]), nv[k]);
             }
             eq_use_asm = 1;
+            eq_kernel_set = -1;
             for (int l = 0; l < cfgs[c][1]; l++)
                 if (memcmp(x[0][l], x[1][l], 8 * N) || memcmp(nv[0][l], nv[1][l], 4 * N)) {
-                    printf("FAIL: %dx%d %s: assembly and C kernels differ (layer %d)\n", cfgs[c][0],
-                           cfgs[c][1], algo ? "MMSE" : "ZF", l);
+                    printf("FAIL: %s set %dx%d %s: assembly and C kernels differ (layer %d)\n",
+                           set == 1 ? "A55" : "LDR Q", cfgs[c][0], cfgs[c][1], algo ? "MMSE" : "ZF", l);
                     fails++;
                     ndiff++;
                     break;
                 }
         }
     if (!ndiff)
-        printf("assembly kernels bit-identical to the C kernels (%s)\n",
+        printf("assembly kernels (both sets) bit-identical to the C kernels (%s)\n",
                strcmp(dsp_eq_impl(), "neon") ? "no assembly in this build" : "NEON build");
     for (int r = 0; r < 8; r++) free(y[r]);
     for (int q = 0; q < 32; q++) free(h[q]);

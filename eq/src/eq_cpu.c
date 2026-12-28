@@ -6,10 +6,27 @@
  * current CPU with sched_getcpu() (a vDSO call). A thread that migrates
  * during a call only runs the other core's schedule for that call: both
  * kernel sets compute bit-identical results. Without the information (not
- * Linux, no sysfs) the Cortex-A55 set is used. */
+ * Linux, no sysfs) the Cortex-A55 set is used. The environment variable
+ * DSP_EQ_KERNELS=a55|lq|c overrides the choice. */
 #define _GNU_SOURCE
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "eq_internal.h"
+
+/* DSP_EQ_KERNELS=a55|lq|c forces a kernel set (read once at load time) */
+__attribute__((constructor)) static void eq_env_init(void)
+{
+    const char *e = getenv("DSP_EQ_KERNELS");
+    if (!e)
+        return;
+    if (!strcmp(e, "a55"))
+        eq_kernel_set = 1;
+    else if (!strcmp(e, "lq"))
+        eq_kernel_set = 2;
+    else if (!strcmp(e, "c"))
+        eq_use_asm = 0;
+}
 
 #if defined(__linux__) && defined(__aarch64__)
 #include <sched.h>
