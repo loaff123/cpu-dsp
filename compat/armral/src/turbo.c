@@ -70,11 +70,12 @@ armral_status armral_turbo_encode_block_noalloc(const uint8_t *src, uint32_t k, 
 }
 
 /* ---- decoder ---- */
-/* Stop when the hard decisions repeat from one iteration to the next
- * (ArmRAL stops when they no longer change, too). */
+/* Stop when the hard decisions stay unchanged over two iterations (one
+ * unchanged iteration stops too early on short blocks: K = 40 at 0 dB
+ * lost half its frames to it). */
 struct conv {
     uint8_t *prev;
-    int have;
+    int have, stable;
 };
 static int conv_fn(const uint8_t *c, int K, void *ctx)
 {
@@ -82,7 +83,8 @@ static int conv_fn(const uint8_t *c, int K, void *ctx)
     int same = x->have && memcmp(x->prev, c, (size_t)K) == 0;
     memcpy(x->prev, c, (size_t)K);
     x->have = 1;
-    return same;
+    x->stable = same ? x->stable + 1 : 0;
+    return x->stable >= 2;               /* unchanged over two iterations */
 }
 
 static armral_status decode1(const int8_t *sys, const int8_t *par, const int8_t *itl, uint32_t k,
@@ -99,7 +101,7 @@ static armral_status decode1(const int8_t *sys, const int8_t *par, const int8_t 
     for (uint32_t i = 0; i < 3 * (k + 4); i++)
         if (w[i] == -128)
             w[i] = -127;
-    struct conv x = {prev, 0};
+    struct conv x = {prev, 0, 0};
     lte_turbo_decode(td, (int)k, w, (int)(max_iter ? max_iter : 1), conv_fn, &x, c);
     nr5g_pack(c, dst, k);
     return ARMRAL_SUCCESS;
