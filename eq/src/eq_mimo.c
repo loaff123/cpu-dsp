@@ -63,6 +63,8 @@ struct kargs {
      * vectors per group) */
     void (*gw_a)(const struct kargs *, int, float *);
     void (*gw_b)(const struct kargs *, int, float *, float *);
+    void (*gw_c)(const struct kargs *, int, float *, float *);   /* second W phase or NULL */
+    int gw_u;                                                     /* blocks per W iteration */
     void (*gx)(const struct kargs *, int, float *);
     int gx_m;
     const struct kset *ks;   /* generated kernel set for this call, or NULL */
@@ -579,18 +581,20 @@ AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
     }
     enum { CB = 8 };   /* blocks per chunk */
     float wbuf[CB * 4 * (2 * MAXL * MAXR + MAXL)];
-    float gbuf[CB * 4 * MAXL * MAXL];
+    float gbuf[CB * 4 * (MAXL * MAXL + MAXL * MAXL + 2 * MAXL)];   /* Gram, then GB1 -> GB2 */
     for (int b0 = 0; b0 < nblk; b0 += CB) {
         const int cb = nblk - b0 < CB ? nblk - b0 : CB;
         int dw = 0, dx = 0;
-        if (!IRC && a->gw_b) {   /* generated W computation */
+        if (!IRC && a->gw_b && cb >= a->gw_u) {   /* generated W computation */
             struct kargs t = *a;
             UNR for (int q = 0; q < NR * NL; q++)
                 t.h[q] = a->h[q] + 8 * (size_t)b0;
+            dw = cb - cb % a->gw_u;
             if (a->gw_a)
-                a->gw_a(&t, cb, gbuf);
-            a->gw_b(&t, cb, gbuf, wbuf);
-            dw = cb;
+                a->gw_a(&t, dw, gbuf);
+            a->gw_b(&t, dw, gbuf, wbuf);
+            if (a->gw_c)
+                a->gw_c(&t, dw, gbuf, wbuf);
         }
         for (int b = dw; b < cb; b++)
             grp_w(NR, NL, MMSE, IRC, a, 4 * (size_t)(b0 + b), wbuf + 4 * K * b);
@@ -629,15 +633,27 @@ EQ_HIDDEN int eq_kernel_set = -1;   /* -1 by core type, 1 a55, 2 lq */
 #define EQ_KRE(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int);
 #define EQ_KA(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
 #define EQ_KB(L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
+#define EQ_KGA(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
+#define EQ_KGB(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
+#define EQ_KGC(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
+#define EQ_KGX(R, L, S, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
 #include "eq_a55.h"
 #include "eq_lq.h"
 #undef EQ_KRE
 #undef EQ_KA
 #undef EQ_KB
+#undef EQ_KGA
+#undef EQ_KGB
+#undef EQ_KGC
+#undef EQ_KGX
+typedef void (*gw_fn)(const struct kargs *, int, float *, float *);
 struct kset {
     struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int); } re[24];
     struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int, float *); } a[16];
     struct { unsigned char nl, mmse, u; void (*f)(const struct kargs *, int, float *); } b[8];
+    struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int, float *); } ga[16];
+    struct { unsigned char nr, nl, mmse, u; gw_fn f; } gb[16], gc[16];
+    struct { unsigned char nr, nl, s; void (*f)(const struct kargs *, int, float *); } gx[24];
 };
 static const struct kset kset_a55 = {
     {
@@ -655,6 +671,26 @@ static const struct kset kset_a55 = {
 #include "eq_a55.h"
 #undef EQ_KB
     },
+    {
+#define EQ_KGA(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KGA
+    },
+    {
+#define EQ_KGB(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KGB
+    },
+    {
+#define EQ_KGC(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KGC
+    },
+    {
+#define EQ_KGX(R, L, S, f) {R, L, S, f},
+#include "eq_a55.h"
+#undef EQ_KGX
+    },
 };
 static const struct kset kset_lq = {
     {
@@ -671,6 +707,26 @@ static const struct kset kset_lq = {
 #define EQ_KB(L, M, U, f) {L, M, U, f},
 #include "eq_lq.h"
 #undef EQ_KB
+    },
+    {
+#define EQ_KGA(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_lq.h"
+#undef EQ_KGA
+    },
+    {
+#define EQ_KGB(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_lq.h"
+#undef EQ_KGB
+    },
+    {
+#define EQ_KGC(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_lq.h"
+#undef EQ_KGC
+    },
+    {
+#define EQ_KGX(R, L, S, f) {R, L, S, f},
+#include "eq_lq.h"
+#undef EQ_KGX
     },
 };
 
@@ -937,6 +993,32 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
                 a.phase_a = a.ks->a[k].f;
                 a.phase_au = a.ks->a[k].u;
             }
+        if (S % 4 == 0 && !spr) {   /* grouped channel: W kernels and apply */
+            int gu = 1;
+            for (unsigned k = 0; a.ks->gb[k].f; k++)
+                if (a.ks->gb[k].nr == NR && a.ks->gb[k].nl == NL && a.ks->gb[k].mmse == mmse) {
+                    a.gw_b = a.ks->gb[k].f;
+                    gu = a.ks->gb[k].u > gu ? a.ks->gb[k].u : gu;
+                }
+            for (unsigned k = 0; a.gw_b && a.ks->ga[k].f; k++)
+                if (a.ks->ga[k].nr == NR && a.ks->ga[k].nl == NL && a.ks->ga[k].mmse == mmse) {
+                    a.gw_a = a.ks->ga[k].f;
+                    gu = a.ks->ga[k].u > gu ? a.ks->ga[k].u : gu;
+                }
+            for (unsigned k = 0; a.gw_b && a.ks->gc[k].f; k++)
+                if (a.ks->gc[k].nr == NR && a.ks->gc[k].nl == NL && a.ks->gc[k].mmse == mmse) {
+                    a.gw_c = a.ks->gc[k].f;
+                    gu = a.ks->gc[k].u > gu ? a.ks->gc[k].u : gu;
+                }
+            if (NL > 1 && a.gw_b && !a.gw_a)
+                a.gw_b = NULL;   /* incomplete set: C */
+            a.gw_u = gu;
+            for (unsigned k = 0; a.ks->gx[k].f; k++)
+                if (a.ks->gx[k].nr == NR && a.ks->gx[k].nl == NL && a.ks->gx[k].s == S) {
+                    a.gx = a.ks->gx[k].f;
+                    a.gx_m = S / 4;
+                }
+        }
     }
 #endif
     if (!spr) {

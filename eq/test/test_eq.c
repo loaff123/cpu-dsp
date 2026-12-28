@@ -422,10 +422,12 @@ static void test_asm_exact(void)
             nv[k][l] = malloc(4 * N);
         }
     int ndiff = 0;
+    static const int Sv[] = {1, 4, 12};   /* per-RE and grouped channel */
     for (int set = 1; set <= 2; set++)   /* Cortex-A55 set, LDR Q set */
+    for (unsigned si = 0; si < 3; si++)
     for (unsigned c = 0; c < sizeof cfgs / sizeof cfgs[0]; c++)
         for (int algo = 0; algo < 2; algo++) {
-            struct dsp_eq_cfg cfg = {cfgs[c][0], cfgs[c][1], algo, 1, 0};
+            struct dsp_eq_cfg cfg = {cfgs[c][0], cfgs[c][1], algo, Sv[si], 0};
             eq_kernel_set = set;
             for (int k = 0; k < 2; k++) {
                 eq_use_asm = k == 0;
@@ -436,8 +438,8 @@ static void test_asm_exact(void)
             eq_kernel_set = -1;
             for (int l = 0; l < cfgs[c][1]; l++)
                 if (memcmp(x[0][l], x[1][l], 8 * N) || memcmp(nv[0][l], nv[1][l], 4 * N)) {
-                    printf("FAIL: %s set %dx%d %s: assembly and C kernels differ (layer %d)\n",
-                           set == 1 ? "A55" : "LDR Q", cfgs[c][0], cfgs[c][1], algo ? "MMSE" : "ZF", l);
+                    printf("FAIL: %s set %dx%d %s S=%d: assembly and C kernels differ (layer %d)\n",
+                           set == 1 ? "A55" : "LDR Q", cfgs[c][0], cfgs[c][1], algo ? "MMSE" : "ZF", Sv[si], l);
                     fails++;
                     ndiff++;
                     break;
