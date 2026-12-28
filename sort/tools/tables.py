@@ -44,6 +44,8 @@ def main():
         for core, key, var in (('Cortex-A55, llvm-mca model', 'cortex-a55+bp', 'a55'),
                                ('Cortex-A55, issue rules measured on silicon (HwMachine)', 'a55-hw+bp', 'a55'),
                                ('A78-class (Neoverse N1 model)', 'neoverse-n1+bp', 'a78')):
+            if not any(key in r for r in rs):
+                continue
             print('\n%s, %s: cycles per call incl. mispredict estimate\n' % (g, core))
             print('| n | ' + ' | '.join(i.replace('__', '::') for i in impls) + ' |')
             print('|---' * (len(impls) + 1) + '|')
@@ -51,7 +53,7 @@ def main():
                 cells = []
                 for im in impls:
                     c = [r for r in rs if r['label'] == im and r['n'] == n and r['variant'] in (var, '-')]
-                    cells.append(fmt(c[-1][key]) if c else '-')
+                    cells.append(fmt(c[-1].get(key)) if c else '-')
                 print('| %d | ' % n + ' | '.join(cells) + ' |')
 
 

@@ -54,4 +54,22 @@ data too), plus a branch-misprediction estimate; data in L1 (caches are
 not modelled). Each library column is the variant the library selects on
 that core. Full tables and the method: [docs/results.md](docs/results.md).
 
-RESULTS_SUMMARY
+Highlights (cycles per call incl. misprediction estimate; A55 = llvm-mca
+cortex-a55 model, N1 = neoverse-n1 model for an A78-class core):
+
+| Operation | n | dsp A55 | best baseline A55 | dsp N1 | best baseline N1 |
+|---|---|---|---|---|---|
+| sort int32 | 64 | 562 | 592 (vqsort) | 228 | 259 (vqsort) |
+| sort int32 | 4096 | 223k | 213k (vqsort) | 62k | 84k (vqsort) |
+| sort int32 | 1M | 88.4M | 89.0M (vqsort) | 19.7M | 32.6M (vqsort) |
+| top-16 with indices | 64K | 104k | 584k (vqsort partial, no indices) | 31k | 207k |
+| nth_element | 4096 | 44k | 48k (vqselect) | 17k | 19k |
+| argmax int32 | 64K | 65k | 722k (std::max_element) | 9.9k | 394k |
+| stable argsort int32 | 4096 | 475k | 1.16M (std::stable_sort) | 99k | 460k |
+| SCL L-best, L = 32 | 64 | 654 | 10510 (cpu-fec select_keep) | | |
+
+std::sort is 3-5x slower than the vector sorts on both cores (its
+branch mispredictions dominate). VQSort is 5-15% ahead on the A55 between
+256 and 4096 keys; the out-of-order core's radix path is ahead from 1K
+keys. cpu-fec's hand-specialised 16-metric keep8 remains faster for
+L = 8 (150 vs 226 cycles); for L = 16 and 32 the library is 11-16x faster.
