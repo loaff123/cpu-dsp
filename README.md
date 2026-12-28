@@ -37,11 +37,11 @@ each library's docs.
 
 | Kernel | cpu-dsp | ArmRAL | Faster by |
 |---|---|---|---|
-| FFT cf32 1024 | 11.2k cycles | 36.9k | 3.3x |
-| FFT cs16 (Q15) 1024 | 7.8k | 44.0k | 5.6x |
-| FFT cf32 4096 | 50.8k | 167k | 3.3x |
-| DFT-s-OFDM cf32 1200 | 15.7k | 48.3k | 3.1x |
-| Real FFT f32 4096 | 36.7k | 81.3k | 2.2x |
+| FFT cf32 1024* | 15.6k cycles | 37.3k | 2.4x |
+| FFT cs16 (Q15) 1024* | 9.3k | 45.1k | 4.9x |
+| FFT cf32 4096* | 72.2k | 167k | 2.3x |
+| DFT-s-OFDM cf32 1200* | 21.3k | 49.4k | 2.3x |
+| Real FFT f32 4096* | 45.3k | 91.3k | 2.0x |
 | FIR cf32 complex taps, 32 taps (per output per tap) | 1.37 | 3.26 | 2.4x |
 | Half-band decimation by 2 (per output; 47 vs 48 taps) | 25.2 | 143.7 | 5.7x |
 | O-RAN BFP 9-bit compress / decompress (per PRB) | 41 / 28 | 60 / 45 | 1.5x / 1.6x |
@@ -61,7 +61,10 @@ each library's docs.
 | 16QAM / 64QAM / 256QAM mapping (per symbol) | 3.57 / 4.50 / 4.23 | 5.90 / 6.92 / 5.42 | 1.7x / 1.5x / 1.3x |
 
 The FFT comparison was re-measured independently of the agent that
-wrote it (same tools, results within 0.1%); all libraries' tests were
+wrote it under llvm-mca (same tools, results within 0.1%); the starred
+FFT rows now use the measured A55 rules, under which llvm-mca had been
+about 40% optimistic for our kernels and much less for ArmRAL's, so the
+ratios dropped from 2.2-5.6x to 2.0-4.9x; all libraries' tests were
 re-run independently on x86, AArch64 and the scalar build. Bit-exact
 where the output is defined by a standard: the O-RAN compression output
 is byte-identical to ArmRAL's, the Gold sequence matches ArmRAL and
