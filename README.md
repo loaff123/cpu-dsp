@@ -14,7 +14,8 @@ and bit-identical results on every target.
 | **ofdm** | [`ofdm/`](ofdm/README.md), `cpudsp::ofdm` | Gold/ZC/low-PAPR/PSS/SSS/DMRS/PTRS/CRS sequences, scrambling, CP and phase compensation, RE mapping/extraction, layer mapping, precoding | working, verified |
 | **eq** | [`eq/`](eq/README.md), `cpudsp::eq` | DM-RS LS channel estimation, interpolation, noise estimation; ZF/MMSE/IRC MIMO equalization 1-8 rx x 1-4 layers with per-RE SINR for the demapper | working, verified |
 | **modem** | [`modem/`](modem/README.md), `cpudsp::modem` | mapping and exact max-log soft demapping: NR/LTE pi/2-BPSK..1024QAM, all 49 DVB-S2/S2X constellations; int8 LLRs at cpu-fec's scale, fused descrambling | working, verified |
-| sort, ArmRAL-compatible API | in progress | sorting/searching, an armral.h drop-in | in progress |
+| **sort** | [`sort/`](sort/README.md), `cpudsp::sort` | sorting (all int/float widths, stable pairs, argsort), top-k and streaming top-k, nth/median/quantile, SCL L-best, merge/dedup, argmax, peak search, lower/upper bound, B-tree search | working, verified |
+| **ArmRAL-compatible API** | [`compat/armral/`](compat/armral/README.md), `cpudsp::armral_compat` | all 183 functions of ArmRAL 26.10's `armral.h`, backed by the libraries above plus new code (matrix families, inverses, SVD, solve, TBCC, DCT); recompile an ArmRAL application against it unchanged | working, verified (see its compatibility notes) |
 
 The DSP libraries (everything except cpu-fec's x86 paths) target Arm:
 Cortex-A55 and Cortex-A78 are the main cores, with kernels picked per call
@@ -77,6 +78,24 @@ G = A^-1 H^H, so a complete ArmRAL receiver costs more than shown). The
 eq library's 4x4 Gram phase is still compiled C; generating it is the next
 step. eq is more accurate on correlated channels (4x4 at 30 dB: -76 / -56
 dB mean / worst RE error against ArmRAL's -60 / -30 dB).
+
+**sort** (A55 model, cycles per call): int32 sort of 4096 keys 223k
+against Google Highway VQSort 213k and `std::sort` 753k; top-16 of 64K
+keys with indices 104k against VQSort's partial sort 514k; SCL L-best
+(L = 32 of 64) 654 against cpu-fec's own fallback 10510. VQSort stays
+5-15% ahead between 256 and 4096 int32 keys and on int64.
+
+**ArmRAL-compatible API**: an application that includes `armral.h` and
+links `libarmral_compat` gets cpu-dsp underneath. 91 of ArmRAL's own 97
+tests pass; the six that do not are an SME-only test, decoder tests that
+compare against a model of ArmRAL's own decoder on random LLRs, and LDPC
+rate matching tests that encode ArmRAL's departure from TS 38.212 for
+limited buffers (cpu-dsp follows the standard). Decoder FER through the
+API is equal or better (LDPC about 0.2-0.3 dB). Geometric-mean speedup
+over ArmRAL across 55 cases: 1.21x on the A55 llvm-mca model, 1.16x on the
+silicon-measured A55 rules (#9): LDPC 9.6x, turbo 2.2x, FFT 3.1x, but
+small matrix inverses (0.4x), solve (0.5x) and polar decoding (0.66x)
+are still slower. Details in `compat/armral/docs/`.
 
 Second open item: ArmRAL's 16-256QAM soft demapper is faster (up to 1.7x
 on the A55 model, about 2x on A78-class models) because it uses a
