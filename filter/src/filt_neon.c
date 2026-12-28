@@ -60,22 +60,24 @@
     a0 = vld1q_f32((c)); a1 = vld1q_f32((c) + 4); a2 = vld1q_f32((c) + 8); a3 = vld1q_f32((c) + 12); \
     a4 = vld1q_f32((c) + 16); a5 = vld1q_f32((c) + 20); a6 = vld1q_f32((c) + 24); a7 = vld1q_f32((c) + 28)
 
-/* Generated, A55-scheduled core (src/fir_a55.S): taps 0 .. 8np-1. It is
- * also no slower than the compiled intrinsics under the A78 and Neoverse-N1
- * models, so it serves both kernel variants. */
+/* Generated core (src/fir_a55.S), scheduled with the A55 issue rules
+ * measured on silicon: 16-byte loads split into LDR D + LDR X + INS, which
+ * pair with the FMLAs on the A55 (LDR Q blocks ASIMD issue for two cycles)
+ * but cost three instructions on the A78, so the A78 variant runs the
+ * intrinsics (LDR Q) instead. Taps 0 .. 8np-1. */
 void filt_fir16_a55(const float *x, const float *r, long np, float *y, const float *acc);
 
 #define LW(s) vld1q_f32(xb + 2 * (s))
 
 /* 16 outputs: o = acc0 + sum_u r[u] [xs[u], xs[u+1]] (acc0 may be NULL) */
-static inline void fir16(const float *xs, const float *r, int T, float *o, const float *acc0)
+static inline void fir16(const float *xs, const float *r, int T, float *o, const float *acc0, int cpu)
 {
     ACC_DECL;
     if (acc0) {
         ACC_LOAD(acc0);
     }
     int T8 = T & ~7;
-    if (T >= 16) {             /* below that the call overhead outweighs the schedule */
+    if (cpu == DSP_FILT_CPU_A55 && T >= 16) {  /* below 16 taps the call overhead wins */
         float acc[32];
         const float *xb = xs + 2 * T8;
         for (int u = T8; u < T; u++, xb += 2) {
@@ -90,22 +92,22 @@ static inline void fir16(const float *xs, const float *r, int T, float *o, const
     ACC_STORE(o);
 }
 
-static void rf32_blocks(const float *x, float *y, size_t n, const float *r, int T)
+static void rf32_blocks(const float *x, float *y, size_t n, const float *r, int T, int cpu)
 {
     for (size_t j = 0; j + 16 <= n; j += 16)
-        fir16(x + 2 * j, r, T, y + 2 * j, NULL);
+        fir16(x + 2 * j, r, T, y + 2 * j, NULL, cpu);
 }
 
 void filt_fir_rf32_neon(const float *x, float *y, size_t n, const float *r, int T, int cpu)
 {
     (void)cpu;
     size_t j = n & ~(size_t)15, rem = n - j;
-    rf32_blocks(x, y, j, r, T);
+    rf32_blocks(x, y, j, r, T, cpu);
     if (rem) {
         float buf[TAILBUF], ob[32];
         memset(buf, 0, sizeof(float) * 2 * (16 + T));
         memcpy(buf, x + 2 * j, sizeof(float) * 2 * (rem + T - 1));
-        rf32_blocks(buf, ob, 16, r, T);
+        rf32_blocks(buf, ob, 16, r, T, cpu);
         memcpy(y + 2 * j, ob, sizeof(float) * 2 * rem);
     }
 }
@@ -230,7 +232,7 @@ void filt_fir_rs16_neon(const int16_t *x, int16_t *y, size_t n, const int16_t *r
  * about one cycle per output); the even stream then runs the FIR core
  * and the centre tap reads the odd stream. */
 #define HB_SUB 256
-static void hbdec_neon(const struct filt_stage *st, const float *x, float *y, size_t J)
+static void hbdec_neon(const struct filt_stage *st, const float *x, float *y, size_t J, int cpu)
 {
     const float *r = st->taps;
     int T = 2 * st->K, K = st->K;
@@ -254,14 +256,14 @@ static void hbdec_neon(const struct filt_stage *st, const float *x, float *y, si
             float c[32];
             for (int p = 0; p < 8; p++)
                 vst1q_f32(c + 4 * p, vmulq_n_f32(vld1q_f32(oc + 4 * p), 0.5f));
-            fir16(ev + 2 * j, r, T, y + 2 * (j0 + j), c);
+            fir16(ev + 2 * j, r, T, y + 2 * (j0 + j), c, cpu);
         }
     }
 }
 
 /* Half-band interpolator: ye[j] = sum_u r[u] x[j + u], yo[j] = x[j + K];
  * ST2 on 64-bit lanes interleaves them. */
-static void hbint_neon(const struct filt_stage *st, const float *x, float *y, size_t J)
+static void hbint_neon(const struct filt_stage *st, const float *x, float *y, size_t J, int cpu)
 {
     const float *r = st->taps;
     int T = 2 * st->K, K = st->K;
@@ -269,7 +271,7 @@ static void hbint_neon(const struct filt_stage *st, const float *x, float *y, si
     for (; j + 16 <= J; j += 16) {
         const float *xs = x + 2 * j;
         float e[32];
-        fir16(xs, r, T, e, NULL);
+        fir16(xs, r, T, e, NULL, cpu);
         const float *xo = xs + 2 * K;
         double *o = (double *)(y + 4 * j);
         for (int p = 0; p < 8; p++) {
@@ -368,8 +370,8 @@ static void run_blocks(const struct filt_stage *st, const float *x, float *y, si
 {
     switch (st->type) {
     case ST_FIR: filt_fir_rf32_neon(x, y, J, st->taps, st->T, cpu); break;
-    case ST_HBDEC: hbdec_neon(st, x, y, J); break;
-    case ST_HBINT: hbint_neon(st, x, y, J); break;
+    case ST_HBDEC: hbdec_neon(st, x, y, J, cpu); break;
+    case ST_HBINT: hbint_neon(st, x, y, J, cpu); break;
     default: poly_neon(st, x, y, J); break;
     }
 }

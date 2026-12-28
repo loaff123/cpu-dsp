@@ -10,7 +10,12 @@ dynamic instruction stream to llvm-mca as one straight-line block, once per
 branches. Caches and branch prediction are not modelled. (The method of
 the cpu-fec tools/a55_trace.py.)
 
-  filt_mca.py [--cpus cortex-a55,cortex-a78] [--div N] [--funcs] binary args...
+  filt_mca.py [--cpus a55-hw,cortex-a55,cortex-a78] [--div N] [--funcs] binary args...
+
+a55-hw: the same stream under the Cortex-A55 issue rules measured on
+silicon (tools/a55sched.py HwMachine through the sort library's
+tools/hw_a55.py; latencies from llvm-mca's cortex-a55 table where
+a55sched has none; accesses assumed naturally aligned).
 
 Prints the dynamic instruction count and the cycles per CPU model, and,
 with --div N, cycles / N (per sample, per PRB, ...).
@@ -96,7 +101,39 @@ def trace(binary, args):
     return [ins[pc] for pc in seq if pc in ins]
 
 
+def mca_lat(lines):
+    """llvm-mca cortex-a55 latency of each line (for a55-hw)."""
+    with tempfile.NamedTemporaryFile('w', suffix='.s', delete=False, dir=os.environ.get('MCA_TMP')) as f:
+        f.write('.Lt:\n' + '\n'.join(lines) + '\n')
+        path = f.name
+    try:
+        r = subprocess.run(['llvm-mca', '-mtriple=aarch64', '-mcpu=cortex-a55', '-iterations=1',
+                            '-mattr=+rdm,+dotprod', '-all-views=false', '-instruction-info', path],
+                           capture_output=True, text=True)
+    finally:
+        os.unlink(path)
+    lat, on = [], False
+    for ln in r.stdout.splitlines():
+        if 'Instructions:' in ln:
+            on = True
+            continue
+        p = ln.split()
+        if on and len(p) >= 3 and p[0].isdigit():
+            lat.append(int(p[1]))
+    return lat if len(lat) == len(lines) else None
+
+
+def hw(body):
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, os.path.join(here, '..', '..', 'sort', 'tools'))
+    import hw_a55
+    lat = mca_lat(body)
+    return hw_a55.cycles(body, lat) if lat else None
+
+
 def mca(body, cpu):
+    if cpu == 'a55-hw':
+        return hw(body)
     with tempfile.NamedTemporaryFile('w', suffix='.s', delete=False, dir=os.environ.get('MCA_TMP')) as f:
         f.write('.Lt:\n' + '\n'.join(body) + '\n')
         src = f.name
@@ -114,7 +151,7 @@ def mca(body, cpu):
 
 def main():
     argv = sys.argv[1:]
-    cpus, div, funcs = ['cortex-a55', 'cortex-a78'], None, False
+    cpus, div, funcs = ['a55-hw', 'cortex-a55', 'cortex-a78'], None, False
     while argv and argv[0].startswith('--'):
         if argv[0] == '--cpus':
             cpus = argv[1].split(',')

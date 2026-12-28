@@ -1,7 +1,7 @@
 #!/bin/sh
 # Cycle table for docs/performance.md: tools/run_mca.sh <build-a64 dir> [a55|a78]
 # (filt_trace built for aarch64; needs qemu-aarch64 and llvm-mca).
-B=$1; V=${2:-a55}; M="python3 $(dirname $0)/filt_mca.py --cpus cortex-a55,cortex-a78,neoverse-n1"
+B=$1; V=${2:-a55}; M="python3 $(dirname $0)/filt_mca.py --cpus a55-hw,cortex-a55,cortex-a78,neoverse-n1"
 T=$B/filt_trace
 run() { d=$1; shift; printf '%-28s ' "$*"; $M --div $d $T $V "$@"; }
 for t in 16 32 64; do run $((1024*t)) fir $t 1024; done
