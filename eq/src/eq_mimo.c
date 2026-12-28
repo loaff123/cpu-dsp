@@ -23,6 +23,7 @@
 #include "dsp/eq.h"
 #include "eq_vec.h"
 #include "eq_internal.h"
+struct kset;
 
 #if EQ_NEON
 #define UNR _Pragma("GCC unroll 16")   /* every matrix in registers */
@@ -54,6 +55,10 @@ struct kargs {
      * and its RE vectors per iteration */
     void (*phase_b)(const struct kargs *, int, float *);
     int phase_bu;
+    /* and the generated Gram/matched-filter phase (fills the same buffer) */
+    void (*phase_a)(const struct kargs *, int, float *);
+    int phase_au;
+    const struct kset *ks;   /* generated kernel set for this call, or NULL */
 };
 
 /* ---- building blocks (constant NR/NL after inlining) ---------------- */
@@ -304,7 +309,17 @@ AI void kern_re(const int NR, const int NL, const int MMSE, const int IRC, const
         vf buf[CHV * NA];
         for (; v < nvec; v += CHV) {
             const int m = nvec - v < CHV ? nvec - v : CHV;
-            for (int u = 0; u < m; u++) {
+            int da = 0;
+            if (a->phase_a && a->phase_au <= m) {   /* generated Gram/matched-filter phase */
+                struct kargs b = *a;
+                UNR for (int r = 0; r < NR; r++)
+                    b.y[r] = yp[r] + 8 * (size_t)v;
+                UNR for (int q = 0; q < NR * NL; q++)
+                    b.h[q] = hp[q] + 8 * (size_t)v;
+                da = m - m % a->phase_au;
+                a->phase_a(&b, da, (float *)buf);
+            }
+            for (int u = da; u < m; u++) {
                 const size_t o = 8 * (size_t)(v + u);
                 vf yr[MAXR], yi[MAXR], hr[MAXR * MAXL], hi[MAXR * MAXL];
                 UNR for (int r = 0; r < NR; r++) {
@@ -562,26 +577,68 @@ _Static_assert(offsetof(struct kargs, h) == 64 && offsetof(struct kargs, x) == 3
 EQ_HIDDEN int eq_use_asm = 1;
 
 #if EQ_NEON && defined(EQ_HAVE_A55)
-/* generated assembly: per-RE kernels, white noise, U RE vectors per loop */
-#define EQ_A55(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int);
+/* Generated assembly, two kernel sets: eq_a55_* scheduled with the issue
+ * rules measured on a Cortex-A55 (LDR D/X + INS loads), eq_lq_* scheduled
+ * for llvm-mca's model with LDR Q loads, which the out-of-order cores
+ * (Cortex-A78 class) run faster. Selected per call by the core type of the
+ * calling CPU (eq_cpu.c). */
+#define EQ_KRE(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int);
+#define EQ_KA(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
+#define EQ_KB(L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
 #include "eq_a55.h"
-#undef EQ_A55
-static const struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int); } a55tab[] = {
-#define EQ_A55(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_a55.h"
-#undef EQ_A55
+#include "eq_lq.h"
+#undef EQ_KRE
+#undef EQ_KA
+#undef EQ_KB
+struct kset {
+    struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int); } re[24];
+    struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int, float *); } a[16];
+    struct { unsigned char nl, mmse, u; void (*f)(const struct kargs *, int, float *); } b[8];
 };
-#define EQ_A55(R, L, M, U, f)
-#define EQ_A55B(L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
+static const struct kset kset_a55 = {
+    {
+#define EQ_KRE(R, L, M, U, f) {R, L, M, U, f},
 #include "eq_a55.h"
-#undef EQ_A55B
-static const struct { unsigned char nl, mmse, u; void (*f)(const struct kargs *, int, float *); } a55btab[] = {
-#define EQ_A55B(L, M, U, f) {L, M, U, f},
+#undef EQ_KRE
+    },
+    {
+#define EQ_KA(R, L, M, U, f) {R, L, M, U, f},
 #include "eq_a55.h"
-#undef EQ_A55B
-    {0, 0, 0, 0}
+#undef EQ_KA
+    },
+    {
+#define EQ_KB(L, M, U, f) {L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KB
+    },
 };
-#undef EQ_A55
+static const struct kset kset_lq = {
+    {
+#define EQ_KRE(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_lq.h"
+#undef EQ_KRE
+    },
+    {
+#define EQ_KA(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_lq.h"
+#undef EQ_KA
+    },
+    {
+#define EQ_KB(L, M, U, f) {L, M, U, f},
+#include "eq_lq.h"
+#undef EQ_KB
+    },
+};
+
+/* kernel set for the calling core: eq_kernel_set overrides (tests) */
+EQ_HIDDEN int eq_kernel_set = -1;   /* -1 auto, 1 a55, 2 lq */
+static const struct kset *kset_now(void)
+{
+    int k = eq_kernel_set;
+    if (k < 0)
+        k = eq_cpu_little() ? 1 : 2;
+    return k == 2 ? &kset_lq : &kset_a55;
+}
 #endif
 
 typedef void (*kern_fn)(const struct kargs *, int);
@@ -763,12 +820,12 @@ static void run_span(const struct kargs *a, int NR, int NL, int mmse, int irc, i
     if (S == 1) {
         int nvec = n / 4, dv = 0;
 #if EQ_NEON && defined(EQ_HAVE_A55)
-        if (!irc && eq_use_asm)
-            for (unsigned k = 0; k < sizeof a55tab / sizeof a55tab[0]; k++)
-                if (a55tab[k].nr == NR && a55tab[k].nl == NL && a55tab[k].mmse == mmse) {
-                    dv = nvec - nvec % a55tab[k].u;
+        if (!irc && a->ks)
+            for (unsigned k = 0; a->ks->re[k].f; k++)
+                if (a->ks->re[k].nr == NR && a->ks->re[k].nl == NL && a->ks->re[k].mmse == mmse) {
+                    dv = nvec - nvec % a->ks->re[k].u;
                     if (dv)
-                        a55tab[k].f(a, dv);
+                        a->ks->re[k].f(a, dv);
                     break;
                 }
 #endif
@@ -825,12 +882,19 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
         a.nv[l] = nvar[l];
     }
 #if EQ_NEON && defined(EQ_HAVE_A55)
-    if (eq_use_asm)
-        for (unsigned k = 0; a55btab[k].f; k++)
-            if (a55btab[k].nl == NL && a55btab[k].mmse == mmse) {
-                a.phase_b = a55btab[k].f;
-                a.phase_bu = a55btab[k].u;
+    if (eq_use_asm) {
+        a.ks = kset_now();
+        for (unsigned k = 0; a.ks->b[k].f; k++)
+            if (a.ks->b[k].nl == NL && a.ks->b[k].mmse == mmse) {
+                a.phase_b = a.ks->b[k].f;
+                a.phase_bu = a.ks->b[k].u;
             }
+        for (unsigned k = 0; a.ks->a[k].f; k++)
+            if (a.ks->a[k].nr == NR && a.ks->a[k].nl == NL && a.ks->a[k].mmse == mmse) {
+                a.phase_a = a.ks->a[k].f;
+                a.phase_au = a.ks->a[k].u;
+            }
+    }
 #endif
     if (!spr) {
         run_span(&a, NR, NL, mmse, 0, S, n_re);

@@ -32,6 +32,9 @@ OFF_Y, OFF_H, OFF_X, OFF_NV, OFF_S2 = 0, 64, 320, 352, 384
 D_REL_BITS = 0x35800000      # 2^-20
 D_ABS_BITS = 0x0DA24260      # 1e-30f
 SEARCH = int(os.environ.get('EQ_SEARCH', '60000'))
+import eqsched as _es  # noqa: E402
+# q-register loads: 'dxi' = LDR D + LDR X + INS (measured rules), 'q' = LDR Q
+QLOAD = os.environ.get('EQ_QLOAD', 'dxi' if _es.HW else 'q')
 POLISH = int(os.environ.get('EQ_POLISH', '1500'))   # llvm-mca-evaluated moves per kernel
 
 
@@ -430,7 +433,19 @@ def lower(ops, b, uses, rename, st2, steps, fixed_names):
         mn = o['mn']
         dst = [nm(v) for v in o['dst']]
         src = [nm(v) for v in o['src']]
-        if mn in ('ldr', 'ldr1'):
+        if mn in ('ldr', 'ldr1') and QLOAD == 'dxi':
+            # measured A55 (#9): LDR D + LDR X + INS v.d[1] pair behind ASIMD
+            # ops for free, where LDR Q blocks ASIMD issue for 2 cycles
+            lo, t = dst[0] + '_lo', 't' + dst[0] + '_hi'
+            a1 = b.add(Op('ldr', 'ldr\td{d0n}, [{s0}, #%d]' % o['off'], [lo], src, lat=3, ld=1))
+            a1.p1 = True
+            a2 = b.add(Op('ldr', 'ldr\t{d0}, [{s0}, #%d]' % (o['off'] + 8), [t], src, lat=3, ld=1))
+            a2.p1 = True
+            use(uses, a1, src[0])
+            use(uses, a2, src[0])
+            op = Op('ins', 'ins\t{d0}.d[1], {s1}', dst, [lo, t], lat=2)
+            op.tied = True
+        elif mn in ('ldr', 'ldr1'):
             op = Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % o['off'], dst, src, lat=3, ld=1)
             op.p1 = True     # held back when registers run short (eqsched res)
         elif mn == 'str':
@@ -563,7 +578,7 @@ def planar_np(NR, NL):
     return 2 * NR * (NL + 1)
 
 
-def stage_a1(g, NR, NL, MMSE, C, u):
+def stage_a1(g, NR, NL, MMSE, C, u, direct=False):
     """Gram matrix and matched filter from planar (deinterleaved) inputs,
     streamed antenna by antenna: pass 1 updates all Gram accumulators
     (NL^2 vectors) from one antenna row of H at a time, pass 2 the matched
@@ -584,7 +599,14 @@ def stage_a1(g, NR, NL, MMSE, C, u):
         else:
             dep = []
         start = len(g.ops)
-        vals = [g.op('ldr1', ['P'], off=16 * (u * NP + q)) for q in planes]
+        if direct:
+            # interleaved inputs: plane q -> (stream, re/im), loaded in pairs
+            vals = []
+            for q in planes[::2]:
+                st = 'Y%d' % (q // 2) if q < 2 * NR else 'H%d' % ((q - 2 * NR) // 2)
+                vals += list(g.load(st, 32 * u))
+        else:
+            vals = [g.op('ldr1', ['P'], off=16 * (u * NP + q)) for q in planes]
         for i in range(start, len(g.ops)):
             g.ops[i]['after'] = dep
         mark[0] = len(g.ops)
@@ -645,15 +667,15 @@ def build_phase(NR, NL, MMSE, U, phase):
     NA = len(keys)
     g = Dag('qf')
     for u in range(U):
-        if phase in ('A', 'A1'):
-            o = stage_a1(g, NR, NL, MMSE, C, u) if phase == 'A1' else \
+        if phase in ('A', 'A1', 'A2'):
+            o = stage_a1(g, NR, NL, MMSE, C, u, direct=phase == 'A2') if phase in ('A1', 'A2') else \
                 stage_a(g, NR, NL, MMSE, C, u, U, reload=NL >= 3)
             for k, name in enumerate(keys):
                 g.store1('B', 16 * (u * NA + k), o[name])
         else:
             ins = {name: g.op('ldr1', ['B'], off=16 * (u * NA + k)) for k, name in enumerate(keys)}
             stage_b(g, NR, NL, MMSE, C, u, ins)
-    if phase == 'A':
+    if phase in ('A', 'A2'):
         steps = [('Y%d' % r, 32 * U) for r in range(NR)] + [('H%d' % k, 32 * U) for k in range(NR * NL)]
     elif phase == 'A1':
         steps = [('P', 16 * planar_np(NR, NL) * U)]
@@ -684,6 +706,8 @@ XPTR = ['x%d' % r for r in list(range(2, 16)) + list(range(19, 31)) + [17, 0]]
 
 
 def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
+    if _es.HW:
+        st2 = False      # ST2 not measured on silicon (#11): ZIP + STR Q
     if phase:
         block, keys, _ = build_phase(NR, NL, MMSE, U, phase)
         piped = False
@@ -691,13 +715,13 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
         block, keys = build_kernel(NR, NL, MMSE, U, piped, st2)
     if phase == 'B':
         name = 'eq_a55_l%d_%s_b' % (NL, 'mmse' if MMSE else 'zf')
-    elif phase == 'A1':
+    elif phase in ('A1', 'A2'):
         name = 'eq_a55_%dx%d_%s_a' % (NR, NL, 'mmse' if MMSE else 'zf')
     else:
         name = 'eq_a55_%dx%d_%s' % (NR, NL, 'mmse' if MMSE and NL > 1 else 'zf') + \
             ('_' + phase.lower() if phase else '')
     consts = ['CS2', 'CABS', 'CREL'] + (['CONE'] if MMSE and NL > 1 else [])
-    if phase == 'A1':
+    if phase in ('A1', 'A2'):
         consts = ['CS2'] if MMSE else []
     fixed = {'CNT': 'x1', 'nzcv': 'nzcv'}
     vfree = list(VALL)
@@ -710,7 +734,7 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
             fixed[k] = vfree.pop()
     if phase == 'A1':
         ptrs = ['B', 'P']                       # x2, x3: buffer and planar inputs
-    elif phase == 'A':
+    elif phase in ('A', 'A2'):
         ptrs = ['B'] + ['Y%d' % r for r in range(NR)] + ['H%d' % k for k in range(NR * NL)]
     elif phase == 'B':
         ptrs = ['B'] + ['X%d' % l for l in range(NL)] + ['N%d' % l for l in range(NL)]
@@ -760,7 +784,7 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None):
 
         body = improve(body[1], 3, rng, SEARCH)
         pro = epi = (0, [])
-    if do_polish and POLISH:
+    if do_polish and POLISH and not _es.HW:
         body = polish(body[1], rng, POLISH)
     allregs = set()
     for part in (pro[1], body[1], epi[1]):
