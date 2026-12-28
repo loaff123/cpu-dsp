@@ -20,8 +20,15 @@ general-purpose temporaries, all others vector temporaries. An op whose
 `redef` names a value redefines it: every earlier reader in list order must
 precede it.
 """
+import os
 import sys
 
+# The measured Cortex-A55 issue rules (HwMachine, hw_coster) live in the
+# repository's tools/a55sched.py (cpu-dsp issue #9); eq schedules with them.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+import a55sched as _hw  # noqa: E402
+
+HW = os.environ.get('EQ_MODEL', 'hw') == 'hw'   # False: llvm-mca's A55 rules (old Machine)
 DEBUG = False
 PRESSURE = 3        # free vector registers below which the live set must not grow
 LOOPPRIO = True
@@ -40,6 +47,18 @@ class Op:
         s.lat, s.fp, s.ld, s.st, s.alu, s.mac, s.br, s.ooo = lat, fp, ld, st, alu, mac, br, ooo
         s.after = set()          # extra ordering (anti) dependencies: op indices
         s.prio = 0
+        s.blk = 0                # HwMachine: cycles issue is blocked after this op
+
+    def kind(s):
+        """HwMachine op kind (tools/a55sched.py): v q-form ASIMD, i INS from
+        a GPR, L LDR Q, l 64-bit or smaller load, S vector store, a ALU,
+        m multiply-add, b branch. LD2 and ST2 are not measured (#11); they
+        are treated as LDR Q and STR Q."""
+        if s.fp:
+            return 'v'
+        if s.ld:
+            return 'L' if ('q{' in s.fmt or s.mn == 'ld2') else 'l'
+        return 'S' if s.st else 'm' if s.mac else 'b' if s.br else 'i' if s.mn == 'ins' else 'a'
 
 
 class Block:
@@ -184,7 +203,7 @@ def schedule(b, fixed, vpool, xpool, rng, mach=None, jitter=0.0, res=3, fpfirst=
     (op, regs-map snapshot)) or None if registers ran out. borrow: a fixed
     vector register is lent to temporaries between the last read of its old
     value and its redefinition."""
-    mach = mach or Machine()
+    mach = mach or (_hw.HwMachine() if HW else Machine())
     n = len(b.ops)
     npred = [len(o.preds) for o in b.ops]
     cands = {i for i in range(n) if npred[i] == 0}
@@ -232,6 +251,8 @@ def schedule(b, fixed, vpool, xpool, rng, mach=None, jitter=0.0, res=3, fpfirst=
                 continue        # its register is still lent out
             if getattr(o, 'p1', False) and need_v and len(freev) - need_v < res and left_p2 and not relax:
                 continue
+            if getattr(o, 'p1', False) and need_x and len(freex) - need_x < 3 and left_p2 and not relax:
+                continue      # GPR temporaries of LDR X (+ INS) loads
             srcregs = [reg[v] for v in o.src if v in reg]
             t = mach.earliest(o, srcregs)
             # an ASIMD op can only lead a cycle: give it the first slot
@@ -346,7 +367,7 @@ def fmt(o, reg):
 def sim_cost(ins, iters):
     """Cycles per pass of the instruction list (op, srcregs, dstregs), run
     `iters` times back to back; the last pass is measured."""
-    m = Machine()
+    m = _hw.HwMachine() if HW else Machine()
     start = 0
     for it in range(iters):
         if it == iters - 1:
@@ -437,6 +458,9 @@ def improve(out, iters, rng, steps):
 
     def cost_of(l):
         return fast_cost([packed[id(x)] for x in l], iters, nreg)
+
+    if HW:
+        cost_of = _hw.hw_coster(ins, iters, regid)
 
     cost = cost_of(ins)
     best = (cost, list(ins))

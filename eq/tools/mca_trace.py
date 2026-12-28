@@ -109,6 +109,17 @@ def main():
         with open(src, 'w') as f:
             f.write('.Lt:\n' + '\n'.join(body) + '\n')
         out = ['instructions %d' % len(body)]
+        # measured Cortex-A55 issue rules (HwMachine, cpu-dsp #9) on the same stream
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import hw_loop
+            seq_ops = [hw_loop.parse(l) for l in body if not l.startswith('.')]
+            for o in seq_ops:
+                if o.mn.startswith('b.'):
+                    o.src = ['nzcv']
+            out.append('a55-hw %d' % hw_loop.hw_cycles([l for l in body], 1))
+        except Exception as e:   # unknown instruction forms: report llvm-mca only
+            sys.stderr.write('hw model: %s\n' % e)
         for mc in mcpus:
             r = subprocess.run(['llvm-mca', '-mtriple=aarch64', '-mcpu=' + mc, '-iterations=1',
                                 '-mattr=+aes', src], capture_output=True, text=True)

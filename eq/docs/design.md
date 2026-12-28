@@ -106,6 +106,65 @@ once in the vector lanes (LDL^H, rsqrt estimate + two Newton steps); the
 scalar double-precision Cholesky it replaced cost 120 to 600 cycles per
 RE with one covariance per PRB.
 
+## Measured Cortex-A55 rules (cpu-dsp #9) and the two kernel sets
+
+A contributor measured a Cortex-A55 (i.MX 95) and found llvm-mca's model
+wrong in ways the first kernels relied on: there is no in-order
+write-back stall; LDR Q next to ASIMD work takes two cycles in which no
+ASIMD op issues; STR Q does not pair; LDR D + LDR X + INS v.d[1] pair
+behind ASIMD ops for free. `tools/a55sched.py` (repository root) has
+these rules as `HwMachine`; `eq/tools/eqsched.py` schedules with them
+by default (`EQ_MODEL=hw`) and `eq/tools/hw_loop.py` / `mca_trace.py`
+report the measured-rule model next to llvm-mca.
+
+The Cortex-A55 kernels (`eq_a55.S`) are now generated on the measured
+rules: q registers are loaded as LDR D + LDR X + INS, outputs go out
+with ZIP + STR Q (ST2 is not measured). On the out-of-order models
+(llvm-mca cortex-a78, neoverse-n1) that is three instructions where one
+LDR Q does, so the earlier llvm-mca-scheduled kernels with LDR Q loads
+are kept as a second set (`eq_lq.S`). `eq_cpu.c` reads every CPU's MIDR
+from sysfs at load time (constructor, no lazy initialization) and
+`dsp_eq_mimo` takes the set by `sched_getcpu()` on each call: Cortex-A53,
+A55, A510 and A520 get `eq_a55`, other cores `eq_lq`. A thread that
+migrates during a call only runs the other schedule for that call; both
+sets are bit-identical to the C kernels. `DSP_EQ_KERNELS=a55|lq|c`
+forces a set.
+
+Still unmeasured (#11), so taken from llvm-mca: FP arithmetic latencies
+(4 cycles for FMUL/FMLA/FRECPE/FRECPS, 2 for UZP/ZIP), LD1R, LD2/ST2,
+STR D, and whether by-element FMLA issues like the vector form.
+
+## Three and four layers
+
+Phase A (Gram matrix and matched filter) is generated too: H and y are
+loaded interleaved (LDR D/X/INS + UZP) and streamed antenna row by row;
+the 16 Gram accumulators of 4x4 plus one row of loads fit the registers,
+the matched filter is a second pass that reloads H (no spilling needed).
+Phase B (LDL^H, solve, noise) is latency-bound: four serial pivot
+reciprocals per RE vector, and two vectors interleaved do not fit the
+registers. Tried and rejected:
+
+- a 2x2-block (Schur complement) solve: two reciprocal chains instead of
+  four, the same op count, but the adjugate/determinant forms
+  (B = Q adj(P)/det P, S = R - B Q^H) lose all precision for MMSE when
+  the first layers are correlated (errors 100 dB above the noise at 30 dB
+  in eq_test's high-correlation class; LDL^H stays at -58 dB);
+- splitting phase B into LDL^H (two vectors interleaved, 28.6 cycles per
+  RE) and solve (48.2): together slower than the fused 73;
+- a planar staging buffer for phase A: STR Q does not pair on the A55,
+  so writing the deinterleaved planes costs what the UZPs save.
+
+## Grouped channel
+
+One channel matrix per 4 or 12 REs (ArmRAL's num_sc_per_g): W and nvar
+are computed for a block of four groups (one per lane) by generated
+kernels (Gram, then LDL^H + one solve per receive antenna; for 4x4 MMSE
+the solves are a separate kernel that reloads L from a buffer), and a
+generated apply kernel takes each coefficient of W with LDR S (a free
+32-bit load) and multiplies by element (`fmla v.4s, y.4s, w.s[0]`).
+Twelve REs per group with four receive antennas, and 4x4 ZF W, stay in
+C (the scheduler cannot fit them without spilling).
+
 ## Cortex-A78
 
 The A78 is out of order with two 128-bit FP pipes, so instruction order
@@ -113,12 +172,8 @@ matters little and the op count is the cost. llvm-mca models the A78
 with its Cortex-A57 scheduling model (3-wide dispatch, q-form FP ops as
 two uops, FMLA latency 10), which understates the core; the Neoverse N1
 model (A76-derived, as the A78 is: two FP pipes, FMLA latency 4) is
-reported next to it as a closer proxy. On both models the generated A55
-kernels are as fast as or faster than the best C build (fewer
-instructions: no register copies, no reloaded pointers), see the README.
-One kernel set therefore serves both cores and there is no run-time CPU
-selection: nothing to go stale when the scheduler migrates a thread
-between big and LITTLE cores, and no lazy initialization.
+reported next to it as a closer proxy. The LDR Q kernel set (`eq_lq.S`) is the
+faster one there (see above for the selection).
 
 ## Not done (and why)
 

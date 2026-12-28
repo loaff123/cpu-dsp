@@ -8,9 +8,11 @@ Wiener frequency interpolation, time interpolation, noise variance and
 covariance estimation). Output: unbiased symbols and the absolute per-RE
 post-equalization noise variance a soft demapper needs (`docs/api.md`).
 
-Fastest on the Cortex-A55: the hot kernels are assembly generated and
-scheduled for its in-order pipeline (`tools/gen_eq_a55.py`), bit-identical
-to the C/NEON kernels, which also build as portable scalar C everywhere.
+The hot kernels are generated assembly (`tools/gen_eq_a55.py`): one set
+scheduled with the Cortex-A55 issue rules measured on silicon, one with
+LDR Q loads for out-of-order cores, picked per call by core type; both
+are bit-identical to the C/NEON kernels, which also build as portable
+scalar C everywhere.
 
 ```
 cmake -S eq -B build-eq && cmake --build build-eq && ctest --test-dir build-eq
@@ -24,76 +26,78 @@ the installed library. Only `dsp_eq_*` symbols are exported.
 
 ## Speed
 
-llvm-mca (LLVM 21) cycles per RE of one `dsp_eq_mimo` call on 3276 REs
-(one 273-PRB symbol), traced end to end under qemu
-(`tools/mca_table.py`): Cortex-A55, Cortex-A78, and Neoverse N1 as an
-A78-class cross-check (LLVM models `-mcpu=cortex-a78` with its Cortex-A57
-scheduling model: 3-wide, q-form FP as two uops at FMLA latency 10; the N1
-model is A76-derived like the A78). "layers x rx" as in ArmRAL's
-`armral_solve_<layers>x<rx>`. MMSE `/12`: one channel matrix per PRB.
+Cycles per RE of one `dsp_eq_mimo` call on 1280 REs, traced end to end
+under qemu (`tools/mca_table.py`). **A55 measured rules**: the Cortex-A55
+issue rules measured on an i.MX 95 (cpu-dsp #9, `tools/a55sched.py`
+HwMachine; FP latencies, LD1R, LD2/ST2 not yet measured, #11, taken from
+llvm-mca). **A55 llvm-mca**, **A78** (LLVM models `-mcpu=cortex-a78` with
+its Cortex-A57 model) and **N1** (Neoverse N1, an A78-class cross-check).
+Two generated kernel sets, chosen per call by core type: `eq_a55` on
+in-order cores (first columns), `eq_lq` (LDR Q loads) on out-of-order
+cores (last two columns). "layers x rx" as in ArmRAL's
+`armral_solve_<layers>x<rx>`; `/4`, `/12`: one channel matrix per 4 or 12
+REs.
 
-| layers x rx | ZF | MMSE (A55 / A78 / N1) | MMSE-IRC | MMSE /12 |
-|---|---:|---:|---:|---:|
-| 1x1 (MRC) | | **5.3** / 5.2 / 2.8 | 20.1 | 11.2 |
-| 1x2 (MRC) | | **8.1** / 8.1 / 4.1 | 30.5 | 14.6 |
-| 1x4 (MRC) | | **13.3** / 14.1 / 6.6 | 74.3 | 18.2 |
-| 1x8 (MRC) | | **27.2** / 26.6 / 12.0 | 362 | 28.3 |
-| 2x2 | 24.4 | **29.9** / 28.6 / 14.0 | 59.6 | 20.5 |
-| 2x4 | 38.2 | **42.9** / 44.8 / 20.8 | 147 | 23.3 |
-| 2x8 | 57.7 | **61.5** / 72.8 / 33.5 | 627 | 49.2 |
-| 3x4 | 91.4 | **103** / 83.0 / 45.6 | 253 | 36.1 |
-| 4x4 | 184 | **203** / 157 / 90.8 | 452 | 68.3 |
-| 4x8 | 354 | **408** / 268 / 162 | 1345 | 163 |
+| layers x rx | mode | A55 measured | A55 llvm-mca | A78 (`eq_lq`) | N1 (`eq_lq`) |
+|---|---|---:|---:|---:|---:|
+| 1x1 | MRC | 6.0 | 9.1 | 5.3 | 2.8 |
+| 1x2 | MRC | 9.2 | 13.7 | 8.1 | 4.1 |
+| 1x4 | MRC | 15.1 | 22.3 | 14.2 | 6.6 |
+| 1x8 | MRC | 27.4 | 42.8 | 26.7 | 12.1 |
+| 2x2 | ZF / MMSE | 26.6 / 33.7 | 33.6 / 41.6 | 24.7 / 28.7 | 12.1 / 14.1 |
+| 2x2 | MMSE /4, /12 | 22.3, 15.8 | 27.8, 20.7 | 20.1, 14.3 | 10.7, 7.6 |
+| 2x4 | ZF / MMSE | 38.6 / 45.7 | 50.3 / 57.9 | 35.7 / 44.9 | 17.7 / 20.9 |
+| 2x4 | MMSE /4, /12 | 34.6, 36.8 | 42.6, 40.5 | 29.6, 23.0 | 18.7, 13.0 |
+| 2x8 | MMSE | 74.5 | 88.9 | 73.0 | 33.6 |
+| 3x4 | MMSE | 108.8 | 137.9 | 80.8 | 44.0 |
+| 4x4 | ZF / MMSE | 151.0 / 162.0 | 182.7 / 191.5 | 141.7 / 154.8 | 86.1 / 88.9 |
+| 4x4 | MMSE /4, /12 | 92.3, 66.7 | 109.4, 70.8 | 80.6, 52.4 | 58.0, 32.4 |
+| 4x8 | MMSE | 463.5 | 417.9 | 258.8 | 158.3 |
+| 2x2 | MMSE-IRC | 54.8 | 60.1 | 48.2 | 22.5 |
+| 4x4 | MMSE-IRC | 496.5 | 452.0 | 227.0 | 153.6 |
 
-(ZF, IRC and /12 columns: A55. One layer: ZF = MMSE = MRC.)
+On the measured rules the `eq_a55` set is 7 to 40% faster than the
+LDR Q set (2x4 MMSE 53.6 -> 45.7, 4x4 MMSE 226 -> 162); on the
+out-of-order models the LDR Q set is faster (2x2 MMSE on A78 37.2 vs
+28.7), hence the per-call selection. Configurations without generated
+kernels (4x8, IRC, 12 REs per group with 4 receive antennas, 4x4 ZF W)
+run the C kernels, which on the measured rules pay for their LDR Q loads.
 
-Per slot, 273 PRB x 12 data symbols (39312 REs), A55, equalization only:
-1x1 0.21 Mcycles, 1x2 0.32, 1x4 0.52, 2x2 MMSE 1.18, 2x4 1.69, 4x4 MMSE
-7.98 (per RE) or 2.68 (channel per PRB). Channel estimation per symbol,
-antenna and port (A55): LS 6.8 cycles per pilot, linear interpolation 4.6
-cycles per subcarrier, noise estimate 10.7 per pilot.
-
-Generated assembly against the best C/NEON build of the same kernels
-(GCC 15, `-mcpu=cortex-a55`), A55: 1x1 7.5 -> 5.3, 1x2 13.0 -> 8.1, 1x4
-20.3 -> 13.3, 2x2 MMSE 37.2 -> 29.9, 2x4 51.2 -> 42.9, 2x8 140 -> 61.5,
-3x4 111 -> 103. On the A78 and N1 models the assembly is as fast or
-faster in every configuration (1x1 6.0 -> 5.2 on A78, 2x8 MMSE 89.6 ->
-72.8), so there is one kernel set and no run-time CPU selection.
+Per slot (273 PRB x 12 data symbols, 39312 REs), A55 measured rules:
+1x1 0.24 Mcycles, 1x2 0.36, 2x2 MMSE 1.32, 2x4 1.80, 4x4 MMSE 6.37 per RE
+or 2.62 with one channel matrix per PRB. Channel estimation per symbol,
+antenna and port (A55 llvm-mca): LS 6.8 cycles per pilot, linear
+interpolation 4.6 per subcarrier, noise estimate 10.7 per pilot.
 
 ### Against ArmRAL 26.10
 
-ArmRAL has the pieces, not the whole: a batched Hermitian inverse
-(`armral_cmplx_hermitian_mat_inverse_batch_f32`, 2x2/3x3/4x4) and
-`armral_solve_*` (x = G y, float G, cs16 y and x, num_sc_per_g 1, 4 or
-6). The Gram matrix, regularization, G = A^-1 H^H and the noise variance
-are left to the caller and are **not** counted below, so the ArmRAL
-column is a lower bound for an ArmRAL receiver. Same llvm-mca method,
-3264 REs, A55 (A78 / N1 in brackets), `bench/armral_vs_eq.c`:
+ArmRAL has the pieces, not the whole: a batched Hermitian inverse and
+`armral_solve_*` (x = G y, float G, cs16 y and x, num_sc_per_g 1/4/6).
+The Gram matrix, G = A^-1 H^H and the noise variance are left to the
+caller and are not counted, so the ArmRAL column is a lower bound. Same
+method, 3264 REs, `bench/armral_vs_eq.c`; dsp_eq complete (above):
 
-| | ArmRAL (pieces) | dsp_eq (complete) |
-|---|---:|---:|
-| 1x2, G given vs MRC from H | solve 13.9 (6.5 / 3.9) | **8.1** (8.1 / 4.1) |
-| 1x4 | solve 18.2 (11.0 / 6.4) | **13.3** (14.1 / 6.6) |
-| 2x2 per RE | inverse 25.1 + solve 15.9 = 41.0 (29.1 / 12.6) | **29.9** (28.6 / 14.0) |
-| 2x4 per RE | inverse 25.1 + solve 22.0 = 47.1 (35.1 / 16.3) | **42.9** (44.8 / 20.8) |
-| 4x4 per RE | inverse 91.1 + solve 45.3 = **136** (121 / 65) | 203 (157 / 91) |
-| 2x2, 4 REs per matrix | inverse/4 6.3 + solve 14.8 = **21.1** | 30.8 |
-| 4x4, 4 REs per matrix | inverse/4 22.8 + solve 39.1 = **61.9** | 150 |
+| | A55 measured: ArmRAL / dsp_eq | A55 llvm-mca | A78 | N1 |
+|---|---:|---:|---:|---:|
+| 1x2 (solve, G given / MRC from H) | 13.8 / **9.2** | 13.9 / 13.7 | 6.5 / 8.1 | 3.9 / 4.1 |
+| 1x4 | 21.8 / **15.1** | 18.2 / 22.3 | 11.0 / 14.2 | 6.4 / 6.6 |
+| 2x2 per RE (inverse + solve) | 38.1 / **33.7** | 41.0 / 41.6 | 29.1 / **28.7** | **12.6** / 14.1 |
+| 2x4 per RE | 50.1 / **45.7** | 47.1 / 57.9 | **35.1** / 44.9 | **16.3** / 20.9 |
+| 4x4 per RE | **156.4** / 162.0 (ZF 151.0) | **136.4** / 191.5 | **120.9** / 154.8 | **65.3** / 88.9 |
+| 2x2, 4 REs per matrix | **18.8** / 22.3 | **21.1** / 27.8 | **14.1** / 20.1 | **7.5** / 10.7 |
+| 4x4, 4 REs per matrix | **66.8** / 92.3 | **61.9** / 109.4 | **50.8** / 80.6 | **29.3** / 58.0 |
 
-On the A55, dsp_eq computes the complete 1- and 2-layer receiver faster
-than ArmRAL performs only its inverse and solve steps. At 4 layers, and
-when one channel matrix serves 4 REs, ArmRAL's inverse + apply is faster
-than dsp_eq's complete kernel. The Gram matrix and G = A^-1 H^H that
-ArmRAL leaves to the caller are about 400 more q-form ops per four 4x4
-REs, roughly 100 A55 cycles per RE (an estimate, not measured), which
-would put a complete ArmRAL 4x4 receiver near 240. On the
-N1 model ArmRAL's partial pipeline is slightly ahead for 2x2 and 2x4.
-Accuracy (`armral_vs_eq check`, MMSE error relative to the
-post-equalization noise, mean / worst RE): both are 70 to 130 dB below
-the noise on iid channels. On correlated 4x4 channels ArmRAL's 4x4
-inverse loses accuracy: at 30 dB -60 / -30 dB against dsp_eq's -76 /
--56 dB. ArmRAL's cs16 solve interface caps the output at about 70 dB
-SNR (Q3.12).
+On the measured A55 rules dsp_eq's complete receiver is faster than
+ArmRAL's inverse + solve alone for 1 and 2 layers per RE and for 4x4 ZF;
+4x4 MMSE is within 4%. With one channel matrix per 4 REs, and on the
+out-of-order models, ArmRAL's partial pipeline is faster (its Gram matrix
+and G formation would add roughly 100 A55 cycles per 4x4 RE per RE, or a
+quarter of that per group; not measured). With 12 REs per matrix (not
+offered by ArmRAL) dsp_eq needs 15.8 (2x2) and 66.7 (4x4) cycles per RE.
+Accuracy (`armral_vs_eq check`): on correlated 4x4 channels at 30 dB
+ArmRAL's 4x4 inverse reaches -60 / -30 dB (mean / worst RE, relative to
+the noise) against dsp_eq's -76 / -56 dB; ArmRAL's cs16 solve caps the
+output at about 70 dB SNR.
 
 ## Accuracy
 
