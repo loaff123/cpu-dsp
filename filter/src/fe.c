@@ -407,20 +407,25 @@ void dsp_filt_agc_cf32(dsp_filt_agc *a, const float *in, float *out, size_t n)
         gt = a->max_gain;
     if (gt < a->min_gain)
         gt = a->min_gain;
-    float g1 = g0 + (gt < g0 ? a->attack : a->decay) * (gt - g0);
+    /* A large drop can round gt - g0 to -g0. Keep the exact target for
+     * a full step and use the stored gain directly on the last sample. */
+    float rate = gt < g0 ? a->attack : a->decay;
+    float g1 = rate == 1.0f ? gt : g0 + rate * (gt - g0);
     float step = (g1 - g0) / (float)n;
     size_t i = 0;
 #if FILT_NEON
     float32x4_t gb = vaddq_f32(vdupq_n_f32(g0), vmulq_n_f32((float32x4_t){ 1, 1, 2, 2 }, step));
-    for (; i + 2 <= n; i += 2) {
+    for (; i + 2 < n; i += 2) {
         float32x4_t gi = vaddq_f32(gb, vdupq_n_f32(step * (float)i));
         vst1q_f32(out + 2 * i, vmulq_f32(vld1q_f32(in + 2 * i), gi));
     }
 #endif
-    for (; i < n; i++) {
+    for (; i + 1 < n; i++) {
         float gi = g0 + step * (float)(i + 1);
         out[2 * i] = in[2 * i] * gi;
         out[2 * i + 1] = in[2 * i + 1] * gi;
     }
+    out[2 * i] = in[2 * i] * g1;
+    out[2 * i + 1] = in[2 * i + 1] * g1;
     a->gain = g1;
 }

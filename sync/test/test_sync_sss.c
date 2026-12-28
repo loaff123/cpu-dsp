@@ -138,6 +138,18 @@ static void test_pbch(int trials)
 
 static void test_meas(void)
 {
+    /* The last RE of a 65-RE window contributes to both estimates.
+     * With 64 ones and one zero, mean = 64/65 and sample variance = 1/65. */
+    {
+        float x[130] = {0}, y[130] = {0};
+        for (int k = 0; k < 65; k++) x[2 * k] = 1;
+        for (int k = 0; k < 64; k++) y[2 * k] = 1;
+        struct dsp_sync_meas m = {0};
+        CHECK(dsp_sync_meas_ref(y, x, 65, 65, NULL, 0, &m) == 0, "65-RE measurement");
+        CHECK(fabs(m.noise - 1.0 / 65) < 1e-7, "65-RE noise %g", m.noise);
+        CHECK(fabs(m.rsrp - 63.0 / 65) < 1e-7, "65-RE RSRP %g", m.rsrp);
+    }
+
     /* SSS-based RSRP/SINR: flat-ish channel, known SNR */
     for (int snr = 0; snr <= 20; snr += 10) {
         double es = 0, en = 0, ehp = 0, en0 = 0;
