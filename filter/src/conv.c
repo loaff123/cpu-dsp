@@ -21,22 +21,43 @@ static inline int32_t f2i_sat(float v, int32_t lo, int32_t hi)
     return (int32_t)r;
 }
 
+/* The NEON loops below do 16 complex samples per iteration, written phase
+ * by phase (loads, widen, convert, store) so the in-order A55 overlaps
+ * them; 16-byte loads are split (filt_ld128). */
 void dsp_filt_cs16_to_cf32(const int16_t *in, float *out, size_t n, float scale)
 {
     size_t i = 0;
     n *= 2;
 #if FILT_NEON
     float32x4_t s = vdupq_n_f32(scale);
-    if (scale == 1.0f / 32768.0f)
-        for (; i + 8 <= n; i += 8) {
-            int16x8_t v = vld1q_s16(in + i);
-            vst1q_f32(out + i, vcvtq_n_f32_s32(vmovl_s16(vget_low_s16(v)), 15));
-            vst1q_f32(out + i + 4, vcvtq_n_f32_s32(vmovl_high_s16(v), 15));
+    int q15 = scale == 1.0f / 32768.0f;
+    for (; i + 32 <= n; i += 32) {
+        int16x8_t v[4];
+        int32x4_t w[8];
+        float32x4_t f[8];
+        for (int k = 0; k < 4; k++)
+            v[k] = filt_ld128s(in + i + 8 * k);
+        for (int k = 0; k < 4; k++) {
+            w[2 * k] = vmovl_s16(vget_low_s16(v[k]));
+            w[2 * k + 1] = vmovl_high_s16(v[k]);
         }
+        if (q15)
+            for (int k = 0; k < 8; k++)
+                f[k] = vcvtq_n_f32_s32(w[k], 15);
+        else {
+            for (int k = 0; k < 8; k++)
+                f[k] = vcvtq_f32_s32(w[k]);
+            for (int k = 0; k < 8; k++)
+                f[k] = vmulq_f32(f[k], s);
+        }
+        for (int k = 0; k < 8; k++)
+            vst1q_f32(out + i + 4 * k, f[k]);
+    }
     for (; i + 8 <= n; i += 8) {
         int16x8_t v = vld1q_s16(in + i);
-        vst1q_f32(out + i, vmulq_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(v))), s));
-        vst1q_f32(out + i + 4, vmulq_f32(vcvtq_f32_s32(vmovl_high_s16(v)), s));
+        float32x4_t a = vcvtq_f32_s32(vmovl_s16(vget_low_s16(v))), b = vcvtq_f32_s32(vmovl_high_s16(v));
+        vst1q_f32(out + i, vmulq_f32(a, s));      /* exact either way: x * 2^-15 */
+        vst1q_f32(out + i + 4, vmulq_f32(b, s));
     }
 #endif
     for (; i < n; i++)
@@ -49,6 +70,21 @@ void dsp_filt_cf32_to_cs16(const float *in, int16_t *out, size_t n, float scale)
     n *= 2;
 #if FILT_NEON
     float32x4_t s = vdupq_n_f32(scale);
+    for (; i + 32 <= n; i += 32) {
+        float32x4_t f[8];
+        int32x4_t a[8];
+        int16x8_t r[4];
+        for (int k = 0; k < 8; k++)
+            f[k] = filt_ld128(in + i + 4 * k);
+        for (int k = 0; k < 8; k++)
+            f[k] = vmulq_f32(f[k], s);
+        for (int k = 0; k < 8; k++)
+            a[k] = vcvtnq_s32_f32(f[k]);
+        for (int k = 0; k < 4; k++)
+            r[k] = vqmovn_high_s32(vqmovn_s32(a[2 * k]), a[2 * k + 1]);
+        for (int k = 0; k < 4; k++)
+            vst1q_s16(out + i + 8 * k, r[k]);
+    }
     for (; i + 8 <= n; i += 8) {
         int32x4_t a = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(in + i), s));
         int32x4_t b = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(in + i + 4), s));
