@@ -49,11 +49,12 @@ each library's docs.
 | Gold sequence (per bit) | 0.144 | 0.387 | 2.7x |
 | Precoding cf32 4x4 (per RE) | 24.2 | 124 | 5.1x |
 | Precoding cs16 4x4 (per RE) | 12.2 | 114 | 9.3x |
-| PSS correlation, 2048 lags x 3 (vs ArmRAL vecdot i16 32-bit) | 330k | 3.12M | 9.5x |
-| MIMO equalization 1x2 MRC (per RE; ArmRAL: solve only) | 8.1 | 13.9 | 1.7x |
-| MIMO 2x2 MMSE per RE (ArmRAL: inverse + solve) | 29.9 | 41.0 | 1.4x |
-| MIMO 4x4 MMSE per RE (ArmRAL: inverse + solve, no Gram matrix) | 203 | 136 | **0.67x** |
-| MIMO 4x4 MMSE, one channel per 4 REs | 150 | 61.9 | **0.41x** |
+| PSS correlation, 2048 lags x 3 (vs ArmRAL vecdot i16 32-bit)* | 300k | 1.61M | 5.4x |
+| MIMO equalization 1x2 MRC (per RE; ArmRAL: solve only)* | 9.2 | 13.8 | 1.5x |
+| MIMO 2x2 MMSE per RE (ArmRAL: inverse + solve)* | 33.7 | 38.1 | 1.13x |
+| MIMO 2x4 MMSE per RE* | 45.7 | 50.1 | 1.10x |
+| MIMO 4x4 ZF / MMSE per RE (ArmRAL: no Gram matrix)* | 151 / 162 | 156 | 1.04x / **0.97x** |
+| MIMO 2x2 / 4x4 MMSE, one channel per 4 REs* | 22.3 / 92.3 | 18.8 / 66.8 | **0.84x / 0.72x** |
 | QPSK soft demap cs16 to int8 (per symbol) | 2.01 | 2.69 | 1.3x |
 | 16QAM / 64QAM / 256QAM soft demap, exact max-log (per symbol) | 5.07 / 8.96 / 12.1 | 4.07 / 5.44 / 7.45 | **0.80x / 0.61x / 0.62x** |
 | 16QAM / 64QAM / 256QAM soft demap, approximate mode (per symbol) | 3.68 / 5.11 / 5.97 | 4.07 / 5.44 / 7.45 | 1.1x / 1.06x / 1.25x |
@@ -66,18 +67,24 @@ where the output is defined by a standard: the O-RAN compression output
 is byte-identical to ArmRAL's, the Gold sequence matches ArmRAL and
 Sionna.
 
+\* Rows marked with an asterisk use the A55 issue rules measured on
+silicon (#9, `tools/a55sched.py` HwMachine) for both libraries instead of
+llvm-mca's A55 model; their kernels were regenerated against those rules.
+
 Other headline numbers (A55 model, 1.8-2 GHz class core): a 20 ms PSS
-search at 1.92 Msps takes about 15% of one core; NR SSS detection 69k
+search at 1.92 Msps takes about 15% of one core (5.3M cycles under the
+measured rules); NR SSS detection 69k
 cycles (336 hypotheses); PRACH detection (L = 839, 64 preambles) 112k
 cycles per antenna; a 273-PRB, 4-layer TX slot (mapping, precoding,
 CP; no IFFT) about 3.3M cycles.
 
-Open item: at 4 layers, and when one channel matrix serves several REs,
-ArmRAL's matrix inverse plus solve is faster than the eq library's
-complete per-RE kernel (ArmRAL's figure excludes the Gram matrix and
-G = A^-1 H^H, so a complete ArmRAL receiver costs more than shown). The
-eq library's 4x4 Gram phase is still compiled C; generating it is the next
-step. eq is more accurate on correlated channels (4x4 at 30 dB: -76 / -56
+Open item: when one channel matrix serves several REs, and for 4x4
+MMSE per RE, ArmRAL's matrix inverse plus solve is still slightly faster
+than the eq library's complete kernels (ArmRAL's figure excludes the Gram
+matrix and G = A^-1 H^H, so a complete ArmRAL receiver costs more than
+shown). The eq kernels, including the 4x4 Gram phase, are generated A55
+assembly with a second kernel set for out-of-order cores, chosen per
+call; on A78-class models ArmRAL's partial pipeline is generally ahead. eq is more accurate on correlated channels (4x4 at 30 dB: -76 / -56
 dB mean / worst RE error against ArmRAL's -60 / -30 dB).
 
 **sort** (A55 model, cycles per call): int32 sort of 4096 keys 223k
