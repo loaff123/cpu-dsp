@@ -498,24 +498,23 @@ static inline void mulaw_d1(const uint8_t *in, int16_t *out, int w, const struct
         memcpy(tmp, src, (size_t)(3 * w));
         src = tmp;
     }
-    const int16x8_t down = vdupq_n_s16((int16_t)-(16 - w));
-    const int16x8_t l1 = vdupq_n_s16((int16_t)(15 - w)), l2 = vdupq_n_s16((int16_t)(16 - w)),
-                    l3 = vdupq_n_s16((int16_t)(17 - w));
-    const uint16x8_t sat = vdupq_n_u16((uint16_t)((1 << (w - 1)) - 1));
-    const uint16x8_t t1 = vdupq_n_u16((uint16_t)(1 << (w - 2)));
-    const uint16x8_t t2 = vdupq_n_u16((uint16_t)((1 << (w - 2)) + (1 << (w - 3))));
+    /* on the field at the top of its lane, A = |c| << (16 - w): the three
+     * segments are A >> 1, A - 2^13 and (A << 1) - 2^15, the thresholds 2^14
+     * and 2^14 + 2^13; SQABS of -2^15 saturates, the UMIN brings it to the
+     * annex's 2^(w-1) - 1 */
+    const uint16x8_t satA = vdupq_n_u16((uint16_t)(((1 << (w - 1)) - 1) << (16 - w)));
+    const uint16x8_t t1 = vdupq_n_u16(1 << 14), t2 = vdupq_n_u16((1 << 14) + (1 << 13));
     const uint16x8_t k13 = vdupq_n_u16(1 << 13), k15 = vdupq_n_u16(1 << 15);
     int16x8_t tv[3];
     unpack_top(src, &tv[0], &tv[1], &tv[2], w, t);
     int16x8_t rs = vdupq_n_s16((int16_t)-(in[0] & 15));
     for (int k = 0; k < 3; k++) {
-        int16x8_t c = vshlq_s16(tv[k], down);              /* sign-extended field */
-        uint16x8_t v = vminq_u16(vreinterpretq_u16_s16(vabsq_s16(c)), sat);
-        uint16x8_t d1 = vshlq_u16(v, l1);
-        uint16x8_t d2 = vsubq_u16(vshlq_u16(v, l2), k13);
-        uint16x8_t d3 = vsubq_u16(vshlq_u16(v, l3), k15);
-        uint16x8_t r = vbslq_u16(vcleq_u16(v, t1), d1, vbslq_u16(vcleq_u16(v, t2), d2, d3));
-        int16x8_t sg = vshrq_n_s16(c, 15);
+        uint16x8_t A = vminq_u16(vreinterpretq_u16_s16(vqabsq_s16(tv[k])), satA);
+        uint16x8_t d1 = vshrq_n_u16(A, 1);
+        uint16x8_t d2 = vsubq_u16(A, k13);
+        uint16x8_t d3 = vsubq_u16(vshlq_n_u16(A, 1), k15);
+        uint16x8_t r = vbslq_u16(vcleq_u16(A, t1), d1, vbslq_u16(vcleq_u16(A, t2), d2, d3));
+        int16x8_t sg = vshrq_n_s16(tv[k], 15);
         int16x8_t y = vsubq_s16(veorq_s16(vreinterpretq_s16_u16(r), sg), sg);
         vst1q_s16(out + 8 * k, vshlq_s16(y, rs));
     }
