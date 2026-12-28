@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "simd.h"
+#include "core.h"
 
 #if NR5G_NEON
 typedef uint8x16_t pvec;
@@ -55,13 +56,18 @@ static inline const uint8_t *pv_base(const uint8_t *p)
 
 #if NR5G_NEON && defined(__aarch64__)
 #define PV_EDGES_A55 1
-/* src/enc_a55.S (tools/gen_enc_a55.py) */
-void pack_a55(const uint8_t *in, long nblk, uint8_t *out);
-void pack_a55_copy(const uint8_t *in, long nblk, uint8_t *out, uint8_t *cp);
-void unpack_a55(const uint8_t *in, long nblk, uint8_t *out);
-void enc_a55_nv1(const uint8_t *ext, const uint32_t *e, long n, uint8_t *out, const int8_t *sh);
-void enc_a55_nv2(const uint8_t *ext, const uint32_t *e, long n, uint8_t *out, const int8_t *sh);
-void enc_a55_nv3(const uint8_t *ext, const uint32_t *e, long n, uint8_t *out, const int8_t *sh);
+/* src/enc_a55.S and src/enc_a78.S (tools/gen_enc_a55.py): the Cortex-A55
+ * and out-of-order variants, picked per call by fec_core_big(). */
+#define PDECL(C)                                                                                 \
+    void pack_##C(const uint8_t *in, long nblk, uint8_t *out);                                  \
+    void pack_##C##_copy(const uint8_t *in, long nblk, uint8_t *out, uint8_t *cp);              \
+    void unpack_##C(const uint8_t *in, long nblk, uint8_t *out);                                \
+    void enc_##C##_nv1(const uint8_t *ext, const uint32_t *e, long n, uint8_t *out, const int8_t *sh); \
+    void enc_##C##_nv2(const uint8_t *ext, const uint32_t *e, long n, uint8_t *out, const int8_t *sh); \
+    void enc_##C##_nv3(const uint8_t *ext, const uint32_t *e, long n, uint8_t *out, const int8_t *sh);
+PDECL(a55)
+PDECL(a78)
+#undef PDECL
 static const int8_t pv_shtab[8][2][16] NR5G_ALIGN(16) = {
 #define PV_SH(r) {{r, r, r, r, r, r, r, r, r, r, r, r, r, r, r, r},                                 \
                   {r - 8, r - 8, r - 8, r - 8, r - 8, r - 8, r - 8, r - 8,                         \
@@ -78,10 +84,11 @@ static inline void pack_bits(const uint8_t *in, size_t n, uint8_t *out, uint8_t 
     size_t i = 0;
 #if PV_EDGES_A55
     if (n >= 16) {
+        const int big = fec_core_big();
         if (cp)
-            pack_a55_copy(in, (long)(n / 16), out, cp);
+            (big ? pack_a78_copy : pack_a55_copy)(in, (long)(n / 16), out, cp);
         else
-            pack_a55(in, (long)(n / 16), out);
+            (big ? pack_a78 : pack_a55)(in, (long)(n / 16), out);
         i = n & ~(size_t)15;
     }
 #elif NR5G_NEON
@@ -130,7 +137,7 @@ static inline void unpack_bits(const uint8_t *in, size_t n, uint8_t *out)
     size_t i = 0;
 #if PV_EDGES_A55
     if (n >= 128) {
-        unpack_a55(in, (long)(n / 128), out);
+        (fec_core_big() ? unpack_a78 : unpack_a55)(in, (long)(n / 128), out);
         i = n & ~(size_t)127;
     }
 #endif
@@ -178,10 +185,11 @@ static inline void unpack_bits(const uint8_t *in, size_t n, uint8_t *out)
 static inline void pv_edges(const uint8_t *ext, const uint32_t *e, long n, uint8_t *out, int nv)
 {
 #if PV_EDGES_A55
+    const int big = fec_core_big();
     switch (nv) {
-    case 1: enc_a55_nv1(ext, e, n, out, &pv_shtab[0][0][0]); return;
-    case 2: enc_a55_nv2(ext, e, n, out, &pv_shtab[0][0][0]); return;
-    default: enc_a55_nv3(ext, e, n, out, &pv_shtab[0][0][0]); return;
+    case 1: (big ? enc_a78_nv1 : enc_a55_nv1)(ext, e, n, out, &pv_shtab[0][0][0]); return;
+    case 2: (big ? enc_a78_nv2 : enc_a55_nv2)(ext, e, n, out, &pv_shtab[0][0][0]); return;
+    default: (big ? enc_a78_nv3 : enc_a55_nv3)(ext, e, n, out, &pv_shtab[0][0][0]); return;
     }
 #elif NR5G_SIMD
     pvec a0 = PV_ZERO, a1 = PV_ZERO, a2 = PV_ZERO;

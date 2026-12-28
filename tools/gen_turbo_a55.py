@@ -20,14 +20,29 @@ normalization falls at the end of the body) with a one-step loop for the
 remainder.
 
 Usage: tools/gen_turbo_a55.py > src/lte_turbo_a55.S
+       GEN_TARGET=a78 tools/gen_turbo_a55.py > src/lte_turbo_a78.S
+
+The A55 kernels are scheduled with the issue rules measured on silicon
+(a55sched.HwMachine). GEN_TARGET=a78 emits lte_a78_* for out-of-order
+cores, scheduled with llvm-mca's A55 rules and with paired stores (the
+pre-silicon kernels; on the A78 models they beat the silicon-tuned ones,
+whose split loads cost instructions an out-of-order core does not need).
 """
 import os
 import random
 import sys
 
-from a55sched import VEC, Block, Op, finalize, fmt, improve, pair_stores, schedule, sim_cost
+import a55sched
+from a55sched import VEC, Block, Op, finalize, fmt, improve, load16_imm, pair_stores, schedule, sim_cost
 
 SEARCH = int(os.environ.get("GEN_SEARCH", 300))   # annealing steps per instruction
+# Scheduled with the issue rules measured on silicon (a55sched.HwMachine);
+# GEN_MODEL=mca uses llvm-mca's A55 rules (and pairs stores, which the
+# silicon charges as two STR Q that no longer pair with loads). With HW, 16-byte
+# loads may be split into LDR D + LDR X + INS ('x': L, La, B; 'a': alpha in
+# the backward pass), chosen per kernel by modelled cycles.
+TARGET = os.environ.get("GEN_TARGET", "a55")   # a78: out-of-order variant lte_a78_*
+HW = a55sched.HW = TARGET == 'a55' and os.environ.get("GEN_MODEL", "hw") == 'hw'
 
 # forward: next[s'] = max of two (state, u, parity) terms (as FW in the kernel)
 FWT = {0: ((0, 0, 0), (1, 1, 1)), 4: ((0, 1, 1), (1, 0, 0)), 1: ((2, 1, 0), (3, 0, 1)),
@@ -44,6 +59,8 @@ class Gen:
         s.bits = bits
         s.E = '8h' if bits == 16 else '16b'
         s.narrow = bits == 8
+        s.split = ''
+        s.store = True
 
     def v(s, b, mn, d, *srcs, imm=None):
         E = s.E
@@ -58,13 +75,12 @@ class Gen:
     def ldx(s, b, u, off, prev):
         """x = sat(L + La) of step u at byte offset off; loads after op prev."""
         for d, p in (('xl%d' % u, 'L'), ('xa%d' % u, 'La')):
-            o = s.ld(b, d, p, off)
-            if prev is not None:
-                o.after.add(prev)
+            s.ld(b, d, p, off, () if prev is None else (prev,))
         s.v(b, 'sqadd', 'x%d' % u, 'xl%d' % u, 'xa%d' % u)
 
-    def ld(s, b, d, ptr, off):
-        return b.add(Op('ldr', 'ldr\tq{d0n}, [{s0}, #%d]' % off, [d], [ptr], lat=3, ld=1))
+    def ld(s, b, d, ptr, off, after=(), cls='x'):
+        """16-byte load (all turbo buffers are 16-byte aligned)."""
+        return load16_imm(b, d, ptr, off, cls in s.split, after=after)[-1]
 
     def st(s, b, val, ptr, off):
         return b.add(Op('str', 'str\tq{s0n}, [{s1}, #%d]' % off, [], [val, ptr], lat=1, st=1,
@@ -103,9 +119,7 @@ class Gen:
         prev = None
         for u in range(U):
             s.ldx(b, u, 16 * u, prev)
-            ly = s.ld(b, 'y%d' % u, 'B', 16 * u)
-            if prev is not None:             # bound the loads in flight
-                ly.after.add(prev)
+            ly = s.ld(b, 'y%d' % u, 'B', 16 * u, () if prev is None else (prev,))  # bound the loads in flight
             prev = len(b.ops)
             g0, g1 = 'g0_%d' % u, 'g1_%d' % u
             s.v(b, 'sqadd', g0, 'x%d' % u, 'y%d' % u)
@@ -126,7 +140,8 @@ class Gen:
             do_norm = normed and (not last_norm_only or u == U - 1)
             nl = s.norm(b, nl, '%d' % u, do_norm)
             for k in range(8):
-                s.st(b, nl[k], 'al', (8 * u + k) * 16)
+                if s.store:
+                    s.st(b, nl[k], 'al', (8 * u + k) * 16)
             cur = nl
         s.rename(b, cur)
         s.ptr_steps(b, (('L', 16 * U), ('La', 16 * U), ('B', 16 * U), ('al', 128 * U)))
@@ -141,9 +156,7 @@ class Gen:
         for u in range(U):
             r = U - 1 - u                    # row within the block
             s.ldx(b, u, 16 * r, prev)
-            ly = s.ld(b, 'y%d' % u, 'B', 16 * r)
-            if prev is not None:             # bound the loads in flight
-                ly.after.add(prev)
+            ly = s.ld(b, 'y%d' % u, 'B', 16 * r, () if prev is None else (prev,))  # bound the loads in flight
             g0, g1 = 'g0_%d' % u, 'g1_%d' % u
             s.v(b, 'sqadd', g0, 'x%d' % u, 'y%d' % u)
             s.v(b, 'sqsub', g1, 'x%d' % u, 'y%d' % u)
@@ -157,7 +170,7 @@ class Gen:
                     o0.after.add(nbop[-W])
                     o1.after.add(nbop[-W])
                 a = 'as%d_%d' % (u, S)
-                s.ld(b, a, 'al', (8 * r + S) * 16).after.add(len(b.ops) - 2)
+                s.ld(b, a, 'al', (8 * r + S) * 16, (len(b.ops) - 1,), 'a')
                 s.v(b, 'sqadd', 'q0_%d_%d' % (u, S), a, c0)
                 s.v(b, 'sqadd', 'q1_%d_%d' % (u, S), a, c1)
                 if s.narrow and i == 0:
@@ -227,11 +240,14 @@ class Gen:
         br.after = set(range(len(b.ops) - 1))
 
 
+XPOOL = ['x%d' % r for r in range(11, 18)]   # GPR temporaries (split loads)
+
+
 def sched(b, fixed, vpool, rng, tries, steady):
     finalize(b, {})
     best = None
     for k in range(tries):
-        r = schedule(b, fixed, vpool, [], rng, jitter=0.0 if k == 0 else 3.0, borrow=True)
+        r = schedule(b, fixed, vpool, XPOOL, rng, jitter=0.0 if k == 0 else 3.0, borrow=True)
         if r is None:
             continue
         out, m = r
@@ -242,6 +258,12 @@ def sched(b, fixed, vpool, rng, tries, steady):
     if best is None:
         raise RuntimeError('schedule failed')
     return best
+
+
+def ps(lines):
+    """Pair adjacent stores for llvm-mca's rules only: on silicon an STP Q
+    costs two STR Q, and STR Q pairs with a load where STP Q does not."""
+    return lines if HW else pair_stores(lines)
 
 
 def fmtx(o, reg, label):
@@ -258,7 +280,8 @@ def gen(bits, kind):
         fixed.update({'MINV': 'v8', 'LEN': 'v9', 'LEP': 'v10'})
         nv = 11
     vpool = ['v%d' % r for r in range(nv, 32)]
-    build = g.fw_block if kind == 'fw' else g.bw_block
+    g.store = kind != 'fwn'     # fwn: forward without alpha stores (checkpoint pass)
+    build = g.bw_block if kind == 'bw' else g.fw_block
     if bits == 16:
         mains = [(8, True, True)]
         tail = (1, False, False)
@@ -267,15 +290,19 @@ def gen(bits, kind):
         tail = (1, True, False)
     Ws = (1, 2, 3, 99) if kind == 'bw' else (None,)
 
+    splits = (('', 'x', 'a', 'xa') if kind == 'bw' else ('', 'x')) if HW else ('',)
+
     def best_of(U, nrm, last):
         r = None
-        for W in Ws:
-            try:
-                x = sched(build(U, nrm, last, *([W] if W else [])), fixed, vpool, rng, 20, True)
-            except RuntimeError:
-                continue
-            if r is None or x[0] < r[0]:
-                r = x
+        for sp in splits:
+            g.split = sp
+            for W in Ws:
+                try:
+                    x = sched(build(U, nrm, last, *([W] if W else [])), fixed, vpool, rng, 20, True)
+                except RuntimeError:
+                    continue
+                if r is None or x[0] < r[0]:
+                    r = x
         if r is None:
             raise RuntimeError('schedule failed')
         return r
@@ -290,9 +317,9 @@ def gen(bits, kind):
     if SEARCH:
         c, out = improve(out, 3, rng, SEARCH * len(out))
         tc, tout = improve(tout, 3, rng, SEARCH * len(tout))
-    name = 'lte_a55_%s%d' % (kind, bits)
+    name = 'lte_%s_%s%d' % (TARGET, kind, bits)
     L = ['\t.p2align\t4', '\t.globl\t%s' % name, '\t.hidden\t%s' % name, '\t.type\t%s, %%function' % name,
-         '%s:\t// %.1f cycles per step (model), %d-step body' % (name, c / U, U)]
+         '%s:\t// %.1f cycles per step (%s model), %d-step body' % (name, c / U, 'silicon' if HW else 'llvm-mca', U)]
     L += ['\tstp\td8, d9, [sp, #-64]!', '\tstp\td10, d11, [sp, #16]',
           '\tstp\td12, d13, [sp, #32]', '\tstp\td14, d15, [sp, #48]']
     L += ['\tldp\tq0, q1, [x4]', '\tldp\tq2, q3, [x4, #32]', '\tldp\tq4, q5, [x4, #64]',
@@ -305,11 +332,11 @@ def gen(bits, kind):
               '\tadd\tx5, x5, x10, lsl #7']
     if U == 1:
         L += ['\tmov\tx9, x3', '1:']
-        L += pair_stores([fmtx(o, reg, '1b') for o, reg, _ in out])
+        L += ps([fmtx(o, reg, '1b') for o, reg, _ in out])
         L += ['\tb\t4f', '2:']
     else:
         L += ['\tlsr\tx9, x3, #%d' % {2: 1, 4: 2, 8: 3}[U], '\tcbz\tx9, 2f', '1:']
-        L += pair_stores([fmtx(o, reg, '1b') for o, reg, _ in out])
+        L += ps([fmtx(o, reg, '1b') for o, reg, _ in out])
         L += ['2:', '\tands\tx9, x3, #%d' % (U - 1), '\tb.eq\t4f']
     if kind == 'bw':
         # one-step blocks: the pointers move from row M - U - ... to the row
@@ -318,7 +345,7 @@ def gen(bits, kind):
               '\tadd\tx2, x2, #%d' % (16 * (U - 1)), '\tadd\tx6, x6, #%d' % (16 * (U - 1)),
               '\tadd\tx5, x5, #%d' % (128 * (U - 1))]
     L += ['3:']
-    L += pair_stores([fmtx(o, reg, '3b') for o, reg, _ in tout])
+    L += ps([fmtx(o, reg, '3b') for o, reg, _ in tout])
     L += ['4:', '\tstp\tq0, q1, [x4]', '\tstp\tq2, q3, [x4, #32]', '\tstp\tq4, q5, [x4, #64]',
           '\tstp\tq6, q7, [x4, #96]']
     L += ['\tldp\td10, d11, [sp, #16]', '\tldp\td12, d13, [sp, #32]', '\tldp\td14, d15, [sp, #48]',
@@ -327,12 +354,17 @@ def gen(bits, kind):
 
 
 def main():
-    out = ['// Generated by tools/gen_turbo_a55.py; do not edit.',
-           '// LTE turbo SISO recursions for AArch64, scheduled for the Cortex-A55.',
+    out = ['// Generated by tools/gen_turbo_a55.py%s; do not edit.' % (' (GEN_TARGET=a78)' if TARGET == 'a78' else ''),
+           '// LTE turbo SISO recursions for AArch64, scheduled for the %s.' % (
+               'Cortex-A55 (issue rules measured on silicon)' if HW else
+               'out-of-order cores (llvm-mca A55 rules, paired stores)' if TARGET == 'a78' else
+               'Cortex-A55 (llvm-mca rules)'),
            '#if defined(__aarch64__) && !defined(NR5G_NO_SIMD)', '\t.text']
     import multiprocessing
-    jobs = [(bits, kind) for bits in (16, 8) for kind in ('fw', 'bw')]
-    with multiprocessing.Pool() as pool:
+    jobs = [(bits, kind) for bits in (16, 8) for kind in ('fw', 'bw') + (('fwn',) if TARGET == 'a55' else ())]
+    if os.environ.get('GEN_KINDS'):            # e.g. GEN_KINDS=fwn: only those
+        jobs = [j for j in jobs if j[1] in os.environ['GEN_KINDS'].split(',')]
+    with multiprocessing.Pool(int(os.environ.get('GEN_JOBS', 0)) or None) as pool:
         res = pool.starmap(gen, jobs)
     for (bits, kind), (L, c, tc) in zip(jobs, res):
         print('%s%d: %.1f cycles per step, tail %d' % (kind, bits, c, tc), file=sys.stderr)

@@ -170,6 +170,7 @@ static void bch_lfsr(const struct bch_tab *tb, const uint8_t *pk, size_t n, uint
 
 #if BCH_PMULL
 void bch_fold_a55(const uint8_t *pk, long npair, uint8x16_t st[4], const poly64x2_t k[6]);
+void bch_fold_a78(const uint8_t *pk, long npair, uint8x16_t st[4], const poly64x2_t k[6]);
 
 /* One fold step on a 256-bit value (a1 = high 128 bits, a0 = low): the
  * pieces a_i x^(64 i) times x^(E + 64 i) mod g (constants kx: i = 0, 1,
@@ -218,7 +219,7 @@ bch_fold(const struct bch_tab *tb, const uint8_t *pk, size_t n, uint8_t a[32])
         uint8x16_t st[4] = {a1, a0, b1, b0};
         const poly64x2_t k[6] = {kx2[0], kx2[1], kx2[2], ky2[0], ky2[1], ky2[2]};
         long np = (long)(nblk - 2) / 2;
-        bch_fold_a55(pk + 64, np, st, k);
+        (fec_core_big() ? bch_fold_a78 : bch_fold_a55)(pk + 64, np, st, k);
         a1 = st[0], a0 = st[1], b1 = st[2], b0 = st[3];
         i += 2 * (size_t)np;
     }

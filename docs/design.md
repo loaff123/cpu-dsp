@@ -209,8 +209,77 @@ Decoder, 10 fixed iterations, us per code block (GCC 13.3, `bench_ldpc 0.3`):
 | BG2 R=2/3 | 183 | 171 |
 
 The loop bodies still run about 10-15% above HwMachine's count with real
-shifts. The encoder and turbo kernels are still scheduled with the
-llvm-mca rules.
+shifts.
+
+#### Turbo and encoder kernels on the measured rules (2026-12-27)
+
+`gen_turbo_a55.py` and `gen_enc_a55.py` now schedule the A55 kernels with
+HwMachine like the LDPC generator. They split 16-byte loads into LDR D +
+LDR X + INS where the model says it is cheaper (`a55sched.load16_imm`),
+treat the encoder's byte-offset windows and row stores as unaligned, and
+no longer pair stores (STP Q costs two STR Q on silicon). Out-of-order
+cores keep the llvm-mca-scheduled kernels with paired stores, emitted with
+`GEN_TARGET=a78` as `lte_a78_*`, `enc_a78_*`, `pack_a78*`, `unpack_a78`
+and `bch_fold_a78` and chosen per call with `fec_core_big()`: on the A78
+models the split loads only add instructions (turbo backward int16 271 ->
+323 llvm-mca cycles, pack 16 -> 24). `tools/hw_loops.py` gives a loop's
+HwMachine cycles from its assembly, within a few cycles of the
+generator's own count.
+
+HwMachine cycles (llvm-mca A55 cycles in parentheses; that model is now
+known to be wrong for these sequences):
+
+| Kernel | before | after |
+|---|---|---|
+| turbo forward int16, per step | 42.0 (29.3) | 39.6 (34.5) |
+| turbo backward int16, per step | 93.9 (67.5) | 71.1 (95.8) |
+| turbo forward int8, per step | 57.5 (45.5) | 52.8 (55.3) |
+| turbo backward int8, per step | 105.3 (80.8) | 91.0 (101.0) |
+| encoder, 1 / 2 / 3 vectors per edge | 18 / 35 / 50 | 16 / 28 / 40 |
+| pack, pack + copy, per 128 bytes | 38 / 43 | 23 / 29 |
+| unpack, per 128 bytes | 36 | 33 |
+| DVB BCH fold, per 64 bytes | 70 | 58 |
+
+Turbo, per bit and iteration (two half-iterations, forward + backward,
+8 windows int16 / 16 int8, interleaver shuffle excluded): int16 34.0 ->
+27.7, int8 20.4 -> 18.0 HwMachine cycles.
+
+#### Turbo working set: segmented alpha (2026-12-27)
+
+On silicon int16 at K = 6144 ran 41-46 cycles per bit and iteration and
+scaled only 3.2x on six cores, with backend load stalls far above
+K = 1024 (GitHub #11). Per decoder the iteration touched 98 KB of alpha
+(769 steps x 8 states x 8 windows x int16) plus 98 KB of input and
+extrinsic arrays and about 26 KB of interleaver tables: about 223 KB,
+against the A55's 64 KB L2 and the 512 KB L3 shared by six cores.
+
+On in-order cores the int16 SISO now runs in 64-step segments: a forward
+pass without stores (`lte_a55_fwn16`) keeps only the state metrics at
+each segment start (128 bytes); the backward pass then, segment by
+segment from the end, recomputes the segment's alpha from its checkpoint
+into an 8.3 KB buffer and runs the backward recursion over it. Every op
+is the one the full-store pass would have executed, so results are
+bit-identical (test_turbo checks default, full-store and segmented int8
+against the scalar reference for K up to 6144, including partial last
+segments). Segment starts must be multiples of 8 (the int16 kernels
+normalize every 8 steps from each end), so blocks with M = K / 8 not a
+multiple of 8 or under 128 steps keep the full store; they are at most
+17 KB.
+
+| Per decoder, K = 6144 int16 | before | after |
+|---|---|---|
+| alpha touched per half-iteration | 98.4 KB | 9.9 KB (1.5 KB checkpoints + 8.3 KB) |
+| total touched per iteration | about 223 KB | about 134 KB |
+| allocated (unchanged; the 16/32-window x86 paths use it) | 0.5 MB | 0.5 MB |
+
+The price is a second forward recursion: HwMachine 39.6 + 71.1 = 110.7
+cycles per step becomes 30.5 + 39.6 + 71.1 = 141.2, from 27.7 to 35.3
+cycles per bit and iteration, a win only if it removes more than about
+7.6 cycles per bit of memory stalls (silicon showed about 15). Two
+switches let the board decide (`bench_turbo`): `CPUFEC_TURBO_FULLALPHA=1`
+restores the full store, and `CPUFEC_TURBO_SEG8=1` segments int8 too (its
+alpha is half the size and it scaled 5.8x on six cores, so it is off by
+default). Out-of-order cores always store the full alpha.
 
 ## CRC, bit packing and small-block codes (2026-12-22)
 

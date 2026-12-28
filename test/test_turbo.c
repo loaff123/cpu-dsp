@@ -70,7 +70,7 @@ int main(void)
 
     /* Noisy: SIMD (widest and 8 lanes) == scalar reference. */
     int nex = 0;
-    static const int Ks[] = {40, 104, 256, 512, 1024, 2048, 3072, 6144};
+    static const int Ks[] = {40, 104, 256, 512, 1024, 1088, 2048, 3072, 4160, 6144};
     for (unsigned ki = 0; ki < sizeof Ks / sizeof Ks[0]; ki++)
         for (int rep = 0; rep < 3; rep++) {
             int K = Ks[ki];
@@ -89,10 +89,13 @@ int main(void)
                     lte_turbo_dec_set_bits(dec, bits);
                     lte_turbo_mode = 1 | w8;
                     int r1 = lte_turbo_decode(dec, K, w, 6, NULL, NULL, o_ref);
-                    lte_turbo_mode = w8;
-                    int r2 = lte_turbo_decode(dec, K, w, 6, NULL, NULL, o_simd);
-                    CHECK(r1 == r2 && !memcmp(o_ref, o_simd, K), "simd==ref K=%d rep=%d bits=%d narrow=%d",
-                          K, rep, bits, w8);
+                    /* 0: default; 4: full alpha store; 8: segmented int8 too */
+                    for (int seg = 0; seg <= 8; seg += 4) {
+                        lte_turbo_mode = w8 | seg;
+                        int r2 = lte_turbo_decode(dec, K, w, 6, NULL, NULL, o_simd);
+                        CHECK(r1 == r2 && !memcmp(o_ref, o_simd, K),
+                              "simd==ref K=%d rep=%d bits=%d narrow=%d mode=%d", K, rep, bits, w8, seg);
+                    }
                 }
             lte_turbo_dec_set_bits(dec, 16);
             nex++;
