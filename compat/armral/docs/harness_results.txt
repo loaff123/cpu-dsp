@@ -1,0 +1,209 @@
+OK   armral_crc_compute (CRC6)                            bit-exact    300/300   
+OK   armral_crc_attach (CRC6)                             bit-exact    300/300   
+OK   armral_crc_compute (CRC11)                           bit-exact    300/300   
+OK   armral_crc_attach (CRC11)                            bit-exact    300/300   
+OK   armral_crc_compute (CRC16)                           bit-exact    300/300   
+OK   armral_crc_attach (CRC16)                            bit-exact    300/300   
+OK   armral_crc_compute (CRC24A)                          bit-exact    300/300   
+OK   armral_crc_attach (CRC24A)                           bit-exact    300/300   
+OK   armral_crc_compute (CRC24B)                          bit-exact    300/300   
+OK   armral_crc_attach (CRC24B)                           bit-exact    300/300   
+OK   armral_crc_compute (CRC24C)                          bit-exact    300/300   
+OK   armral_crc_attach (CRC24C)                           bit-exact    300/300   
+OK   armral_crc24_a_le                                    bit-exact    100/100   
+OK   armral_crc24_a_be                                    bit-exact    100/100   
+OK   armral_crc24_b_le                                    bit-exact    100/100   
+OK   armral_crc24_b_be                                    bit-exact    100/100   
+OK   armral_crc24_c_le                                    bit-exact    100/100   
+OK   armral_crc24_c_be                                    bit-exact    100/100   
+OK   armral_crc16_le                                      bit-exact    100/100   
+OK   armral_crc16_be                                      bit-exact    100/100   
+OK   armral_crc11_le                                      bit-exact    100/100   
+OK   armral_crc11_be                                      bit-exact    100/100   
+OK   armral_crc6_le                                       bit-exact    100/100   
+OK   armral_crc6_be                                       bit-exact    100/100   
+OK   armral_ldpc_get_base_graph                           bit-exact      2/2     
+OK   armral_ldpc_encode_block                             bit-exact    306/306   
+OK   armral_ldpc_encode_block_noalloc                     bit-exact    306/306   
+OK   armral_ldpc_rate_matching vs TS 38.212 model         bit-exact   1500/1500  
+OK   armral_ldpc_rate_matching vs ArmRAL                  bit-exact   1140/1140  ArmRAL deviates from TS 38.212 in 360 of 1500 (331 with nref < N)
+OK   armral_ldpc_rate_recovery vs TS 38.212 model         bit-exact   1500/1500  
+OK   armral_ldpc_rate_recovery vs ArmRAL                  bit-exact    764/764   ArmRAL deviates from TS 38.212 in 736 of 1500
+OK   armral_ldpc_decode_block (noiseless, CRC24B)         bit-exact     60/60    
+OK   armral_polar_frozen_mask                             bit-exact   2992/2992  +8 with n_pc_wm=1 where ArmRAL searches K+1 indices, TS 38.212 K
+OK   armral_polar_subchannel_interleave                   bit-exact   3000/3000  
+OK   armral_polar_subchannel_deinterleave                 bit-exact   3000/3000  
+OK   armral_polar_encode_block                            bit-exact   3000/3000  
+OK   armral_polar_rate_matching                           bit-exact   3000/3000  
+OK   armral_polar_rate_matching (i_bil)                   bit-exact   3000/3000  
+OK   armral_polar_rate_recovery                           bit-exact   3000/3000  
+OK   armral_polar_rate_recovery (i_bil)                   bit-exact   3000/3000  
+OK   armral_polar_crc_attachment                          bit-exact   3000/3000  
+OK   armral_polar_crc_check                               bit-exact   3000/3000  
+OK   armral_polar_decode_block (noiseless, L=1..8)        bit-exact    300/300   
+OK   armral_turbo_perm_idx_init                           bit-exact      1/1     
+OK   armral_turbo_encode_block                            bit-exact    188/188   
+OK   armral_turbo_rate_matching                           bit-exact    752/752   
+OK   armral_turbo_rate_recovery                           bit-exact    752/752   
+OK   armral_turbo_decode_block (noiseless)                bit-exact     32/32    
+OK   armral_tail_biting_convolutional_encode_block        bit-exact    300/300   
+OK   armral_tail_biting_convolutional_decode_block (noiseless) bit-exact     24/24    
+OK   armral_cmplx_vecmul_i16                              bit-exact    200/200   
+OK   armral_cmplx_vecmul_i16_2                            bit-exact    200/200   
+OK   armral_cmplx_vecdot_i16                              bit-exact    300/300   
+OK   armral_cmplx_vecdot_i16_32bit                        bit-exact    300/300   
+OK   armral_cmplx_vecdot_i16_2                            bit-exact    300/300   
+OK   armral_cmplx_vecdot_i16_2_32bit                      bit-exact    300/300   
+OK   armral_cmplx_vecmul_f32                              numeric      100/100   worst 4.26e-08 ref worst 4.26e-08
+OK   armral_cmplx_vecmul_f32_2                            numeric      100/100   worst 4.35e-08 ref worst 4.35e-08
+OK   armral_cmplx_vecdot_f32                              numeric      100/100   worst 1.93e-06 ref worst 1.77e-06
+OK   armral_cmplx_vecdot_f32_2                            numeric      100/100   worst 1.93e-06 ref worst 1.77e-06
+OK   armral_cmplx_vecmul_f16                              numeric      100/100   worst 0.000297 ref worst 0.000297
+OK   armral_cmplx_vecmul_f16_2                            numeric      100/100   worst 0.000297 ref worst 0.000297
+OK   armral_cmplx_vecdot_f16                              numeric      100/100   worst 0.000404 ref worst 0.0195
+OK   armral_cmplx_vecdot_f16_2                            numeric      100/100   worst 0.000404 ref worst 0.0195
+OK   armral_cmplx_mat_vec_mult_i16                        bit-exact    200/200   
+OK   armral_cmplx_mat_vec_mult_i16_32bit                  bit-exact    200/200   
+OK   armral_cmplx_mat_vec_mult_f32                        numeric      200/200   worst 3.13e-07 ref worst 3.25e-07
+OK   armral_cmplx_mat_vec_mult_f16                        numeric      200/200   worst 0.000377 ref worst 0.00162
+OK   armral_cmplx_mat_vec_mult_batch_i16                  bit-exact    200/200   
+OK   armral_cmplx_mat_vec_mult_batch_i16_pa               bit-exact    200/200   
+OK   armral_cmplx_mat_vec_mult_batch_i16_32bit            bit-exact    200/200   
+OK   armral_cmplx_mat_vec_mult_batch_i16_32bit_pa         bit-exact    200/200   
+OK   armral_cmplx_mat_vec_mult_batch_f32                  numeric      200/200   worst 8.3e-08 ref worst 7.21e-08
+OK   armral_cmplx_mat_vec_mult_batch_f32_pa               numeric      200/200   worst 8.1e-08 ref worst 7.21e-08
+OK   armral_cmplx_matmul_i16                              bit-exact    200/200   
+OK   armral_cmplx_matmul_i16_noalloc                      bit-exact    200/200   
+OK   armral_cmplx_matmul_i16_32bit                        bit-exact    200/200   
+OK   armral_cmplx_matmul_f32                              numeric      200/200   worst 1.46e-07 ref worst 1.12e-07
+OK   armral_cmplx_matmul_ahb_f32                          numeric      200/200   worst 1.32e-07 ref worst 9.49e-08
+OK   armral_cmplx_matmul_aah_f32                          numeric      200/200   worst 8.03e-08 ref worst 8.05e-08
+OK   armral_cmplx_mat_mult_2x2_f32                        numeric      100/100   worst 9.23e-08 ref worst 1e-07
+OK   armral_cmplx_mat_mult_4x4_f32                        numeric      100/100   worst 9.66e-08 ref worst 9.66e-08
+OK   armral_cmplx_mat_mult_2x2_f32_iq                     numeric      100/100   worst 7.32e-08 ref worst 7.93e-08
+OK   armral_cmplx_mat_mult_4x4_f32_iq                     numeric      100/100   worst 8.3e-08 ref worst 8.3e-08
+OK   armral_cmplx_mat_mult_2x2_f16                        numeric      100/100   worst 0.000357 ref worst 0.000357
+OK   armral_cmplx_mat_mult_4x4_f16                        numeric      100/100   worst 0.000319 ref worst 0.000319
+OK   armral_cmplx_mat_inverse_f32 (2x2)                   numeric      100/100   worst 7.11e-07 ref worst 1.01e-06
+OK   armral_cmplx_mat_inverse_f32 (3x3)                   numeric      100/100   worst 2.2e-07 ref worst 2.39e-07
+OK   armral_cmplx_mat_inverse_f32 (4x4)                   numeric      100/100   worst 1.79e-07 ref worst 2.75e-07
+OK   armral_cmplx_mat_inverse_f32 (8x8)                   numeric      100/100   worst 2.71e-07 ref worst 7.92e-07
+OK   armral_cmplx_mat_inverse_f32 (16x16)                 numeric      100/100   worst 2.13e-07 ref worst 3.38e-07
+OK   armral_cmplx_hermitian_mat_inverse_f32 (2x2)         numeric      100/100   worst 2.08e-07 ref worst 1.78e-07
+OK   armral_cmplx_hermitian_mat_inverse_f32 (3x3)         numeric      100/100   worst 2.4e-07 ref worst 1.92e-07
+OK   armral_cmplx_hermitian_mat_inverse_f32 (4x4)         numeric      100/100   worst 2.71e-07 ref worst 1.81e-07
+OK   armral_cmplx_hermitian_mat_inverse_f32 (8x8)         numeric      100/100   worst 2e-07 ref worst 1.9e-07
+OK   armral_cmplx_hermitian_mat_inverse_f32 (16x16)       numeric      100/100   worst 1.75e-07 ref worst 1.82e-07
+OK   armral_cmplx_hermitian_mat_inverse_f16 (2x2)         numeric      100/100   worst 0.00036 ref worst 0.000753
+OK   armral_cmplx_hermitian_mat_inverse_f16 (3x3)         numeric      100/100   worst 0.000321 ref worst 0.00139
+OK   armral_cmplx_hermitian_mat_inverse_f16 (4x4)         numeric      100/100   worst 0.000286 ref worst 0.0012
+OK   armral_cmplx_mat_inverse_batch_f32                   numeric       60/60    worst 5.71e-07 ref worst 2.02e-07
+OK   armral_cmplx_hermitian_mat_inverse_batch_f32         numeric       60/60    worst 1.35e-07 ref worst 1.26e-07
+OK   armral_cmplx_mat_inverse_batch_f32_pa                numeric       60/60    worst 5.33e-07 ref worst 3.83e-07
+OK   armral_cmplx_hermitian_mat_inverse_batch_f32_pa      numeric       60/60    worst 1.35e-07 ref worst 1.34e-07
+OK   armral_cmplx_pseudo_inverse_direct_f32               numeric      120/120   worst 3.26e-06 ref worst 3.29e-06
+OK   armral_cmplx_pseudo_inverse_direct_f32_noalloc       numeric      120/120   worst 3.26e-06 ref worst 3.29e-06
+OK   armral_solve_2x2_f32                                 numeric       60/60    worst 0.0988 ref worst 0.0988
+OK   armral_solve_2x2_f32 (bit-exact share)               bit-exact     60/60    informational
+OK   armral_solve_2x4_f32                                 numeric       60/60    worst 0.0488 ref worst 0.0488
+INFO armral_solve_2x4_f32 (bit-exact share)               bit-exact     59/60    informational
+OK   armral_solve_4x4_f32                                 numeric       60/60    worst 0.0556 ref worst 0.0556
+OK   armral_solve_4x4_f32 (bit-exact share)               bit-exact     60/60    informational
+OK   armral_solve_1x2_f32                                 numeric       60/60    worst 0.119 ref worst 0.119
+OK   armral_solve_1x2_f32 (bit-exact share)               bit-exact     60/60    informational
+OK   armral_solve_1x4_f32                                 numeric       60/60    worst 0.0841 ref worst 0.0841
+OK   armral_solve_1x4_f32 (bit-exact share)               bit-exact     60/60    informational
+OK   armral_svd_cf32 (singular values)                    numeric       80/80    worst 9.07e-07 ref worst 8.03e-07
+OK   armral_svd_cf32 (vectors: residual)                  numeric       80/80    worst 8.38e-06 ref worst 6.76e-06
+OK   armral_svd_cf32_noalloc (singular values)            numeric       80/80    worst 9.07e-07 ref worst 8.03e-07
+OK   armral_fir_filter_cf32                               numeric      100/100   worst 1.58e-07 ref worst 2.16e-07
+OK   armral_fir_filter_cf16                               numeric      100/100   worst 0.000218 ref worst 0.00123
+OK   armral_fir_filter_cs16                               bit-exact    100/100   
+OK   armral_fir_filter_cf32_decimate_2                    numeric      100/100   worst 2.26e-07 ref worst 2.26e-07
+OK   armral_fir_filter_cf16_decimate_2                    numeric      100/100   worst 0.000241 ref worst 0.00132
+OK   armral_fir_filter_cs16_decimate_2                    bit-exact    100/100   
+OK   armral_block_float_compr_8bit                        bit-exact    200/200   
+OK   armral_block_float_decompr_8bit                      bit-exact    200/200   
+OK   armral_block_float_compr_9bit                        bit-exact    200/200   
+OK   armral_block_float_decompr_9bit                      bit-exact    200/200   
+OK   armral_block_float_compr_12bit                       bit-exact    200/200   
+OK   armral_block_float_decompr_12bit                     bit-exact    200/200   
+OK   armral_block_float_compr_14bit                       bit-exact    200/200   
+OK   armral_block_float_decompr_14bit                     bit-exact    200/200   
+OK   armral_block_scaling_compr_8bit                      bit-exact    200/200   
+OK   armral_block_scaling_decompr_8bit                    bit-exact    200/200   
+OK   armral_block_scaling_compr_9bit                      bit-exact    200/200   
+OK   armral_block_scaling_decompr_9bit                    bit-exact    200/200   
+OK   armral_block_scaling_compr_14bit                     bit-exact    200/200   
+OK   armral_block_scaling_decompr_14bit                   bit-exact    200/200   
+OK   armral_mu_law_compr_8bit                             bit-exact    200/200   
+OK   armral_mu_law_decompr_8bit                           bit-exact    200/200   
+OK   armral_mu_law_compr_9bit                             bit-exact    200/200   
+OK   armral_mu_law_decompr_9bit                           bit-exact    200/200   
+OK   armral_mu_law_compr_14bit                            bit-exact    200/200   
+OK   armral_mu_law_decompr_14bit                          bit-exact    200/200   
+OK   armral_fft 1-D c2c cf32 fwd                          numeric       37/37    worst 1.74e-07 ref worst 2.18e-07
+OK   armral_fft 2-D c2c cf32 fwd                          numeric        8/8     worst 1.1e-07 ref worst 1.19e-07
+OK   armral_fft 1-D c2c cf32 bwd                          numeric       37/37    worst 1.97e-07 ref worst 2.2e-07
+OK   armral_fft 2-D c2c cf32 bwd                          numeric        8/8     worst 1.12e-07 ref worst 1.14e-07
+OK   armral_fft 1-D c2c cf16 fwd                          numeric       37/37    worst 0.000338 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 2-D c2c cf16 fwd                          numeric        8/8     worst 0.000238 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 1-D c2c cf16 bwd                          numeric       37/37    worst 0.000274 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 2-D c2c cf16 bwd                          numeric        8/8     worst 0.000221 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 1-D c2c cs16 fwd                          numeric       37/37    worst 0.00015 ref worst 0.00015
+OK   armral_fft 2-D c2c cs16 fwd                          numeric        8/8     worst 0.000112 ref worst 0.000109
+OK   armral_fft 1-D c2c cs16 bwd                          numeric       37/37    worst 0.000144 ref worst 0.000144
+OK   armral_fft 2-D c2c cs16 bwd                          numeric        8/8     worst 0.000112 ref worst 0.000112
+OK   armral_fft 1-D r2c f32                               numeric       37/37    worst 2.06e-07 ref worst 2.14e-07
+OK   armral_fft 2-D r2c f32                               numeric        8/8     worst 1.07e-07 ref worst 1.13e-07
+OK   armral_fft 1-D r2c f16                               numeric       37/37    worst 1.95e-07 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 2-D r2c f16                               numeric        8/8     worst 9.64e-08 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 1-D r2c q0.7 (f16)                        numeric       37/37    worst 1.68e-07 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 2-D r2c q0.7 (f16)                        numeric        8/8     worst 1.01e-07 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 1-D r2c uq0.8 (f16)                       numeric       37/37    worst 1.36e-07 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 2-D r2c uq0.8 (f16)                       numeric        8/8     worst 3.8e-08 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 1-D r2c q0.15                             numeric       37/37    worst 1.65e-07 ref worst 2.16e-07
+OK   armral_fft 2-D r2c q0.15                             numeric        8/8     worst 1.04e-07 ref worst 1.01e-07
+OK   armral_fft 1-D r2c uq0.16                            numeric       37/37    worst 1.17e-07 ref worst 1.09e-07
+OK   armral_fft 2-D r2c uq0.16                            numeric        8/8     worst 4.17e-08 ref worst 8.84e-08
+OK   armral_fft 1-D r2c q0.31                             numeric       37/37    worst 1.76e-07 ref worst 2.17e-07
+OK   armral_fft 2-D r2c q0.31                             numeric        8/8     worst 1.1e-07 ref worst 1.12e-07
+OK   armral_fft 1-D r2c uq0.32                            numeric       37/37    worst 1.35e-07 ref worst 1.86e-07
+OK   armral_fft 2-D r2c uq0.32                            numeric        8/8     worst 9.1e-08 ref worst 1.89e-07
+OK   armral_fft 1-D r2c q0.7 (fixed)                      numeric       11/11    worst 1.03e-07 ref worst 1.17
+OK   armral_fft 2-D r2c q0.7 (fixed)                      numeric        3/3     worst 1e-07 ref worst 1.03
+OK   armral_fft 1-D r2c q0.15 (fixed)                     numeric       11/11    worst 1.01e-07 ref worst 0.00709
+OK   armral_fft 2-D r2c q0.15 (fixed)                     numeric        3/3     worst 1.01e-07 ref worst 0.00472
+OK   armral_fft 1-D c2r f32                               numeric       37/37    worst 1.58e-07 ref worst 1.77e-07
+OK   armral_fft 2-D c2r f32                               numeric        8/8     worst 9.95e-08 ref worst 1.25e-07
+OK   armral_fft 1-D c2r f16                               numeric       37/37    worst 0.000259 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 2-D c2r f16                               numeric        8/8     worst 0.000221 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 1-D c2r q0.7 (f16)                        numeric       37/37    worst 0.111 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 2-D c2r q0.7 (f16)                        numeric        8/8     worst 0.0216 ArmRAL build: FP16 FFT not enabled; ours vs double only
+DIFF armral_fft 1-D c2r uq0.8 (f16)                       numeric       36/37    worst 0.26 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 2-D c2r uq0.8 (f16)                       numeric        8/8     worst 0.0591 ArmRAL build: FP16 FFT not enabled; ours vs double only
+OK   armral_fft 1-D c2r q0.15                             numeric       37/37    worst 0.0236 ref worst 0.0236
+OK   armral_fft 2-D c2r q0.15                             numeric        8/8     worst 8.57e-05 ref worst 8.57e-05
+OK   armral_fft 1-D c2r uq0.16                            numeric       37/37    worst 0.0762 ref worst 0.0762
+OK   armral_fft 2-D c2r uq0.16                            numeric        8/8     worst 0.0808 ref worst 0.0808
+OK   armral_fft 1-D c2r q0.31                             numeric       37/37    worst 0.03 ref worst 0.03
+OK   armral_fft 2-D c2r q0.31                             numeric        8/8     worst 1.02e-07 ref worst 1.33e-07
+OK   armral_fft 1-D c2r uq0.32                            numeric       37/37    worst 0.188 ref worst 0.188
+OK   armral_fft 2-D c2r uq0.32                            numeric        8/8     worst 0.0663 ref worst 0.0663
+OK   armral_fft 1-D c2r q0.7 (fixed)                      numeric       11/11    worst 0.182 ref worst 0.952
+OK   armral_fft 2-D c2r q0.7 (fixed)                      numeric        3/3     worst 0.127 ref worst 0.954
+OK   armral_fft 1-D c2r q0.15 (fixed)                     numeric       11/11    worst 0.149 ref worst 0.95
+OK   armral_fft 2-D c2r q0.15 (fixed)                     numeric        3/3     worst 0.117 ref worst 0.952
+OK   armral_fft_create_plan (status, all combinations)    status       486/486   482 FP16 combinations skipped (not in this ArmRAL build)
+OK   armral_dct_execute_f16 (DCT-II)                      numeric      102/102   worst 0.000423 ArmRAL build: FP16 not enabled; ours vs double only
+OK   armral_seq_generator                                 bit-exact    300/300   
+OK   armral_scramble_code_block                           bit-exact    200/200   
+OK   armral_modulation (QPSK)                             bit-exact    200/200   
+OK   armral_demodulation (QPSK)                           bit-exact    200/200   
+OK   armral_modulation (16QAM)                            bit-exact    200/200   
+OK   armral_demodulation (16QAM)                          bit-exact    200/200   
+OK   armral_modulation (64QAM)                            bit-exact    200/200   
+OK   armral_demodulation (64QAM)                          bit-exact    200/200   
+OK   armral_modulation (256QAM)                           bit-exact    200/200   
+OK   armral_demodulation (256QAM)                         bit-exact    200/200   
+OK   armral_corr_coeff_i16                                bit-exact    300/300   

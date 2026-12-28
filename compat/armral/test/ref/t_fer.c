@@ -195,10 +195,11 @@ static void fer_tbcc(int frames)
 
 void t_fer(int frames)
 {
-    fer_ldpc(frames);
-    fer_polar(frames);
-    fer_turbo(frames);
-    fer_tbcc(frames);
+    const char *only = getenv("H_FER");      /* ldpc, polar, turbo or tbcc */
+    if (!only || !strcmp(only, "ldpc")) fer_ldpc(frames);
+    if (!only || !strcmp(only, "polar")) fer_polar(frames);
+    if (!only || !strcmp(only, "turbo")) fer_turbo(frames);
+    if (!only || !strcmp(only, "tbcc")) fer_tbcc(frames);
 }
 
 /* bit-exact encoders of the TBCC (part of the "tbcc" family) */

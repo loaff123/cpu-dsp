@@ -70,11 +70,12 @@ armral_status armral_turbo_encode_block_noalloc(const uint8_t *src, uint32_t k, 
 }
 
 /* ---- decoder ---- */
-/* Stop when the hard decisions repeat from one iteration to the next
- * (ArmRAL stops when they no longer change, too). */
+/* Stop when the hard decisions stay unchanged over two iterations (one
+ * unchanged iteration stops too early on short blocks: K = 40 at 0 dB
+ * lost half its frames to it). */
 struct conv {
     uint8_t *prev;
-    int have;
+    int have, stable;
 };
 static int conv_fn(const uint8_t *c, int K, void *ctx)
 {
@@ -82,7 +83,8 @@ static int conv_fn(const uint8_t *c, int K, void *ctx)
     int same = x->have && memcmp(x->prev, c, (size_t)K) == 0;
     memcpy(x->prev, c, (size_t)K);
     x->have = 1;
-    return same;
+    x->stable = same ? x->stable + 1 : 0;
+    return x->stable >= 2;               /* unchanged over two iterations */
 }
 
 static armral_status decode1(const int8_t *sys, const int8_t *par, const int8_t *itl, uint32_t k,
@@ -99,7 +101,7 @@ static armral_status decode1(const int8_t *sys, const int8_t *par, const int8_t 
     for (uint32_t i = 0; i < 3 * (k + 4); i++)
         if (w[i] == -128)
             w[i] = -127;
-    struct conv x = {prev, 0};
+    struct conv x = {prev, 0, 0};
     lte_turbo_decode(td, (int)k, w, (int)(max_iter ? max_iter : 1), conv_fn, &x, c);
     nr5g_pack(c, dst, k);
     return ARMRAL_SUCCESS;
@@ -166,7 +168,8 @@ struct trm {
 
 static int trm_setup(uint32_t d, uint32_t rv, struct trm *t)
 {
-    if (d < 44 || qpp(d - 4) < 0 || rv > 3)
+    /* any stream length d >= 1 (ArmRAL does not require d = K + 4) */
+    if (d < 1 || d > 6148 || rv > 3)
         return -1;
     t->D = d;
     t->R = (d + 31) / 32;
@@ -176,23 +179,6 @@ static int trm_setup(uint32_t d, uint32_t rv, struct trm *t)
     uint32_t c8r = (t->Kw + 8 * t->R - 1) / (8 * t->R);
     t->k0 = t->R * (2 * c8r * rv + 2);
     return 0;
-}
-
-/* Circular-buffer position m < Kw -> stream * D + j, or -1 for a dummy. */
-static inline int32_t tmap(const struct trm *t, uint32_t m)
-{
-    const uint32_t R = t->R, Kpi = t->Kpi;
-    if (m < Kpi) {
-        uint32_t y = 32 * (m % R) + lte_subblock_pi[m / R];
-        return y < t->ND ? -1 : (int32_t)(y - t->ND);
-    }
-    uint32_t q = (m - Kpi) / 2, c = q / R, r = q % R;
-    uint32_t y = 32 * r + lte_subblock_pi[c];
-    if ((m - Kpi) & 1) {
-        y = y + 1 == Kpi ? 0 : y + 1;
-        return y < t->ND ? -1 : (int32_t)(2 * t->D + y - t->ND);
-    }
-    return y < t->ND ? -1 : (int32_t)(t->D + y - t->ND);
 }
 
 /* map[m] for every circular-buffer position, without divisions */
@@ -215,13 +201,31 @@ static armral_status rate_match(uint32_t d, uint32_t e, uint32_t rv, const uint8
     struct trm t;
     if (!s0 || !s1 || !s2 || !dst || e == 0 || trm_setup(d, rv, &t))
         return ARMRAL_ARGUMENT_ERROR;
-    /* cpu-fec's byte-domain rate matcher between NEON unpack / pack */
-    uint8_t *buf = ac_scratch(1, 3 * (size_t)d + e + 64);
+    /* cpu-fec's byte-domain rate matcher between NEON unpack / pack when
+     * d = K + 4 for a turbo block size K; the circular-buffer map otherwise */
+    uint8_t *buf = ac_scratch(1, 3 * (size_t)d + e + 4 * 3 * 6176 + 64);
     if (!buf)
         return ARMRAL_FAIL;
     struct lte_rm rm;
-    if (lte_turbo_rm_params((int)d - 4, 0, (int)rv, e, 0, &rm))
-        return ARMRAL_ARGUMENT_ERROR;
+    if (d < 44 || qpp(d - 4) < 0 || lte_turbo_rm_params((int)d - 4, 0, (int)rv, e, 0, &rm)) {
+        int32_t *map = (int32_t *)(buf + ((e + 63) & ~63u));
+        tmap_all(&t, map);
+        const uint8_t *s[3] = {s0, s1, s2};
+        memset(dst, 0, (e + 7) / 8);
+        uint32_t m = t.k0 % t.Kw;
+        for (uint32_t q = 0; q < e;) {
+            int32_t j = map[m];
+            if (j >= 0) {
+                uint32_t st = (uint32_t)j >= 2 * d ? 2 : (uint32_t)j >= d ? 1 : 0;
+                if (ac_getbit(s[st], (uint32_t)j - st * d))
+                    dst[q >> 3] |= (uint8_t)(0x80u >> (q & 7));
+                q++;
+            }
+            if (++m == t.Kw)
+                m = 0;
+        }
+        return ARMRAL_SUCCESS;
+    }
     nr5g_unpack(s0, buf, d);
     nr5g_unpack(s1, buf + d, d);
     nr5g_unpack(s2, buf + 2 * d, d);

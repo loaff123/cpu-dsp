@@ -48,16 +48,6 @@ static double scale_of(armral_fft_io_type t)
     default: return 1;
     }
 }
-static int esize(armral_fft_io_type t)
-{
-    switch (t) {
-    case ARMRAL_FFT_IO_R_Q0_7: case ARMRAL_FFT_IO_R_UQ0_8: return 1;
-    case ARMRAL_FFT_IO_R_F16: case ARMRAL_FFT_IO_R_Q0_15: case ARMRAL_FFT_IO_R_UQ0_16: return 2;
-    case ARMRAL_FFT_IO_C_F16: case ARMRAL_FFT_IO_C_S16: case ARMRAL_FFT_IO_R_F32:
-    case ARMRAL_FFT_IO_R_Q0_31: case ARMRAL_FFT_IO_R_UQ0_32: return 4;
-    default: return 8;
-    }
-}
 static int isreal(armral_fft_io_type t) { return t <= ARMRAL_FFT_IO_R_UQ0_32; }
 static int isunsigned(armral_fft_io_type t)
 {
@@ -167,8 +157,6 @@ static void run(const struct combo *cb, struct h_res *r, int n0, int n1, int two
     for (int k = 0; k < no; k++) {
         int a = isreal(cb->i) ? k / nh : k / nl, b = isreal(cb->i) ? k % nh : k % nl;
         cd e = ex[a * nl + b], o1 = rd(cb->o, Y1, k), o2 = rd(cb->o, Y2, k);
-        if (cb->o == ARMRAL_FFT_IO_C_S16 || (isreal(cb->o) && cb->o != ARMRAL_FFT_IO_R_F32 && cb->o != ARMRAL_FFT_IO_R_F16))
-            ; /* integer: value read back */
         dx[2 * k] = e.re; dx[2 * k + 1] = isreal(cb->o) ? 0 : e.im;
         if (ref_f16) o2 = (cd){dx[2 * k], dx[2 * k + 1]};
         d1[2 * k] = o1.re; d1[2 * k + 1] = o1.im; d2[2 * k] = o2.re; d2[2 * k + 1] = o2.im;
@@ -176,7 +164,8 @@ static void run(const struct combo *cb, struct h_res *r, int n0, int n1, int two
     double fl = 2e-6;
     if (cb->c == ARMRAL_FFT_COMPUTE_F16 || cb->i == ARMRAL_FFT_IO_C_F16 || cb->o == ARMRAL_FFT_IO_R_F16) fl = 3e-3;
     if (cb->o == ARMRAL_FFT_IO_C_S16 || cb->o == ARMRAL_FFT_IO_R_Q0_15 || cb->o == ARMRAL_FFT_IO_R_UQ0_16) fl = 1e-3;
-    if (cb->o == ARMRAL_FFT_IO_R_Q0_7 || cb->o == ARMRAL_FFT_IO_R_UQ0_8) fl = 0.2;   /* 8-bit output quantisation */
+    if (cb->o == ARMRAL_FFT_IO_R_Q0_7) fl = 0.2;   /* 8-bit output quantisation */
+    if (cb->o == ARMRAL_FFT_IO_R_UQ0_8) fl = 0.3;  /* unsigned 8 bit: half the levels for the offset signal */
     double before = r->worst;
     h_numeric(r, d1, d2, dx, no, fl);
     if (ref_f16)
