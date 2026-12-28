@@ -58,6 +58,13 @@ struct kargs {
     /* and the generated Gram/matched-filter phase (fills the same buffer) */
     void (*phase_a)(const struct kargs *, int, float *);
     int phase_au;
+    /* grouped path: generated Gram of a block (gw_a, NULL for one layer),
+     * W and nvar (gw_b: buffers x2 = Gram, x3 = W), apply (gx, gx_m RE
+     * vectors per group) */
+    void (*gw_a)(const struct kargs *, int, float *);
+    void (*gw_b)(const struct kargs *, int, float *, float *);
+    void (*gx)(const struct kargs *, int, float *);
+    int gx_m;
     const struct kset *ks;   /* generated kernel set for this call, or NULL */
 };
 
@@ -436,13 +443,132 @@ AI void kern_re(const int NR, const int NL, const int MMSE, const int IRC, const
 
 /* ---- grouped kernel: four channel groups per step ------------------- */
 
-AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
-                 const struct kargs *a, int nblk)
+/* Grouped path, one block = four channel groups (lanes). W and nvar of a
+ * block go to wb: coefficient k of lane j at wb[4 k + j], k = wr(l, r)
+ * (l NR + r), wi(l, r) (NL NR + l NR + r), nvar(l) (2 NL NR + l). The
+ * generated kernels (struct kargs gw_a/gw_b/gx) use the same layout. */
+AI void grp_w(const int NR, const int NL, const int MMSE, const int IRC, const struct kargs *a,
+              size_t g0, float *wb)
 {
     const vf s2 = vf_dup(IRC ? 1.0f : a->s2);
     const int S = a->S;
-    /* local pointer copies: the stores below may alias *a as far as the
-     * compiler knows, which made it reload every pointer per RE vector */
+    vf hr[MAXR * MAXL], hi[MAXR * MAXL];
+    UNR for (int k = 0; k < NR * NL; k++)
+        vf_ld2(a->h[k] + 2 * g0, &hr[k], &hi[k]);
+    const float *p[4];
+    if (IRC) {
+        UNR for (int j = 0; j < 4; j++)
+            p[j] = a->lw + (size_t)((a->re0 + (g0 + j) * S) / a->spr) * NR * NR;
+        UNR for (int l = 0; l < NL; l++)
+            whiten(NR, p, 0, hr + l, hi + l, NL);
+    }
+    /* W[l][r] */
+    vf wr[MAXL][MAXR], wi[MAXL][MAXR], nv[MAXL];
+    if (NL == 1) {
+        vf g = vf_mul(hr[0], hr[0]);
+        g = vf_fma(g, hi[0], hi[0]);
+        UNR for (int r = 1; r < NR; r++) {
+            g = vf_fma(g, hr[r], hr[r]);
+            g = vf_fma(g, hi[r], hi[r]);
+        }
+        vf rd = vf_recip(vf_max(g, vf_dup(D_ABS)));
+        UNR for (int r = 0; r < NR; r++) {
+            wr[0][r] = vf_mul(hr[r], rd);
+            wi[0][r] = vf_neg(vf_mul(hi[r], rd));
+        }
+        nv[0] = vf_mul(s2, rd);
+    } else {
+        vf ad[MAXL], ar[MAXL][MAXL], ai[MAXL][MAXL];
+        vf lr[MAXL][MAXL], li[MAXL][MAXL], rd[MAXL], q[MAXL];
+        gram(NR, NL, hr, hi, ad, ar, ai);
+        if (MMSE)
+            UNR for (int l = 0; l < NL; l++)
+                ad[l] = vf_add(ad[l], s2);
+        ldl(NL, ad, ar, ai, lr, li, rd);
+        ldl_diag(NL, lr, li, rd, q);
+        vf sc[MAXL];
+        UNR for (int l = 0; l < NL; l++) {
+            vf one = vf_dup(1.0f), dum = one;
+            sc[l] = one;
+            finish(MMSE, s2, q[l], &sc[l], &dum, &nv[l]);
+        }
+        UNR for (int r = 0; r < NR; r++) {
+            vf br[MAXL], bi[MAXL];
+            UNR for (int l = 0; l < NL; l++) {
+                br[l] = hr[r * NL + l];
+                bi[l] = vf_neg(hi[r * NL + l]);
+            }
+            ldl_solve(NL, lr, li, rd, br, bi);
+            UNR for (int l = 0; l < NL; l++) {
+                wr[l][r] = MMSE ? vf_mul(br[l], sc[l]) : br[l];
+                wi[l][r] = MMSE ? vf_mul(bi[l], sc[l]) : bi[l];
+            }
+        }
+    }
+    if (IRC) {   /* W = W' C^-1: W_lr = sum_{j>=r} W'_lj c_jr */
+        UNR for (int l = 0; l < NL; l++)
+            UNR for (int r = 0; r < NR; r++) {
+                vf d = coef(p, 0, r);
+                vf tr = vf_mul(wr[l][r], d), ti = vf_mul(wi[l][r], d);
+                UNR for (int j = r + 1; j < NR; j++) {
+                    int o = NR + 2 * (j * (j - 1) / 2 + r);
+                    vf cr = coef(p, 0, o), ci = coef(p, 0, o + 1);
+                    tr = vf_fma(tr, wr[l][j], cr);
+                    tr = vf_fms(tr, wi[l][j], ci);
+                    ti = vf_fma(ti, wr[l][j], ci);
+                    ti = vf_fma(ti, wi[l][j], cr);
+                }
+                wr[l][r] = tr;
+                wi[l][r] = ti;
+            }
+    }
+    UNR for (int l = 0; l < NL; l++) {
+        UNR for (int r = 0; r < NR; r++) {
+            vf_st(wb + 4 * (l * NR + r), wr[l][r]);
+            vf_st(wb + 4 * (NL * NR + l * NR + r), wi[l][r]);
+        }
+        vf_st(wb + 4 * (2 * NL * NR + l), nv[l]);
+    }
+}
+
+AI void grp_apply(const int NR, const int NL, const int S, const float *const *yp, float *const *xp,
+                  float *const *np, size_t g0, const float *wb)
+{
+    for (int j = 0; j < 4; j++) {
+        vf cr[MAXL][MAXR], ci[MAXL][MAXR], nvj[MAXL];
+        UNR for (int l = 0; l < NL; l++) {
+            UNR for (int r = 0; r < NR; r++) {
+                cr[l][r] = vf_ld1r(wb + 4 * (l * NR + r) + j);
+                ci[l][r] = vf_ld1r(wb + 4 * (NL * NR + l * NR + r) + j);
+            }
+            nvj[l] = vf_ld1r(wb + 4 * (2 * NL * NR + l) + j);
+        }
+        for (int t = 0; t < S; t += 4) {
+            const size_t re = (g0 + j) * S + t;
+            vf yr[MAXR], yi[MAXR];
+            UNR for (int r = 0; r < NR; r++)
+                vf_ld2(yp[r] + 2 * re, &yr[r], &yi[r]);
+            UNR for (int l = 0; l < NL; l++) {
+                vf xr = vf_mul(yr[0], cr[l][0]), xi = vf_mul(yi[0], cr[l][0]);
+                xr = vf_fms(xr, yi[0], ci[l][0]);
+                xi = vf_fma(xi, yr[0], ci[l][0]);
+                UNR for (int r = 1; r < NR; r++) {
+                    xr = vf_fma(xr, yr[r], cr[l][r]);
+                    xr = vf_fms(xr, yi[r], ci[l][r]);
+                    xi = vf_fma(xi, yi[r], cr[l][r]);
+                    xi = vf_fma(xi, yr[r], ci[l][r]);
+                }
+                vf_st2(xp[l] + 2 * re, xr, xi);
+                vf_st(np[l] + re, nvj[l]);
+            }
+        }
+    }
+}
+
+AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
+                 const struct kargs *a, int nblk)
+{
+    const int S = a->S, K = 2 * NL * NR + NL;
     const float *yp[MAXR];
     float *xp[MAXL], *np[MAXL];
     UNR for (int r = 0; r < NR; r++)
@@ -451,120 +577,37 @@ AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
         xp[l] = a->x[l];
         np[l] = a->nv[l];
     }
-    for (int b = 0; b < nblk; b++) {
-        const size_t g0 = 4 * (size_t)b;
-        vf hr[MAXR * MAXL], hi[MAXR * MAXL];
-        UNR for (int k = 0; k < NR * NL; k++)
-            vf_ld2(a->h[k] + 2 * g0, &hr[k], &hi[k]);
-        const float *p[4];
-        if (IRC) {
-            UNR for (int j = 0; j < 4; j++)
-                p[j] = a->lw + (size_t)((a->re0 + (g0 + j) * S) / a->spr) * NR * NR;
-            UNR for (int l = 0; l < NL; l++)
-                whiten(NR, p, 0, hr + l, hi + l, NL);
+    enum { CB = 8 };   /* blocks per chunk */
+    float wbuf[CB * 4 * (2 * MAXL * MAXR + MAXL)];
+    float gbuf[CB * 4 * MAXL * MAXL];
+    for (int b0 = 0; b0 < nblk; b0 += CB) {
+        const int cb = nblk - b0 < CB ? nblk - b0 : CB;
+        int dw = 0, dx = 0;
+        if (!IRC && a->gw_b) {   /* generated W computation */
+            struct kargs t = *a;
+            UNR for (int q = 0; q < NR * NL; q++)
+                t.h[q] = a->h[q] + 8 * (size_t)b0;
+            if (a->gw_a)
+                a->gw_a(&t, cb, gbuf);
+            a->gw_b(&t, cb, gbuf, wbuf);
+            dw = cb;
         }
-        /* W[l][r] */
-        vf wr[MAXL][MAXR], wi[MAXL][MAXR], nv[MAXL];
-        if (NL == 1) {
-            vf g = vf_mul(hr[0], hr[0]);
-            g = vf_fma(g, hi[0], hi[0]);
-            UNR for (int r = 1; r < NR; r++) {
-                g = vf_fma(g, hr[r], hr[r]);
-                g = vf_fma(g, hi[r], hi[r]);
-            }
-            vf rd = vf_recip(vf_max(g, vf_dup(D_ABS)));
-            UNR for (int r = 0; r < NR; r++) {
-                wr[0][r] = vf_mul(hr[r], rd);
-                wi[0][r] = vf_neg(vf_mul(hi[r], rd));
-            }
-            nv[0] = vf_mul(s2, rd);
-        } else {
-            vf ad[MAXL], ar[MAXL][MAXL], ai[MAXL][MAXL];
-            vf lr[MAXL][MAXL], li[MAXL][MAXL], rd[MAXL], q[MAXL];
-            gram(NR, NL, hr, hi, ad, ar, ai);
-            if (MMSE)
-                UNR for (int l = 0; l < NL; l++)
-                    ad[l] = vf_add(ad[l], s2);
-            ldl(NL, ad, ar, ai, lr, li, rd);
-            ldl_diag(NL, lr, li, rd, q);
-            vf sc[MAXL];
+        for (int b = dw; b < cb; b++)
+            grp_w(NR, NL, MMSE, IRC, a, 4 * (size_t)(b0 + b), wbuf + 4 * K * b);
+        if (!IRC && a->gx && a->gx_m * 4 == S) {   /* generated apply */
+            struct kargs t = *a;
+            const size_t re = 4 * (size_t)b0 * S;
+            UNR for (int r = 0; r < NR; r++)
+                t.y[r] = yp[r] + 2 * re;
             UNR for (int l = 0; l < NL; l++) {
-                vf one = vf_dup(1.0f), dum = one;
-                sc[l] = one;
-                finish(MMSE, s2, q[l], &sc[l], &dum, &nv[l]);
+                t.x[l] = xp[l] + 2 * re;
+                t.nv[l] = np[l] + re;
             }
-            UNR for (int r = 0; r < NR; r++) {
-                vf br[MAXL], bi[MAXL];
-                UNR for (int l = 0; l < NL; l++) {
-                    br[l] = hr[r * NL + l];
-                    bi[l] = vf_neg(hi[r * NL + l]);
-                }
-                ldl_solve(NL, lr, li, rd, br, bi);
-                UNR for (int l = 0; l < NL; l++) {
-                    wr[l][r] = MMSE ? vf_mul(br[l], sc[l]) : br[l];
-                    wi[l][r] = MMSE ? vf_mul(bi[l], sc[l]) : bi[l];
-                }
-            }
+            a->gx(&t, cb, wbuf);
+            dx = cb;
         }
-        if (IRC) {   /* W = W' C^-1: W_lr = sum_{j>=r} W'_lj c_jr */
-            UNR for (int l = 0; l < NL; l++)
-                UNR for (int r = 0; r < NR; r++) {
-                    vf d = coef(p, 0, r);
-                    vf tr = vf_mul(wr[l][r], d), ti = vf_mul(wi[l][r], d);
-                    UNR for (int j = r + 1; j < NR; j++) {
-                        int o = NR + 2 * (j * (j - 1) / 2 + r);
-                        vf cr = coef(p, 0, o), ci = coef(p, 0, o + 1);
-                        tr = vf_fma(tr, wr[l][j], cr);
-                        tr = vf_fms(tr, wi[l][j], ci);
-                        ti = vf_fma(ti, wr[l][j], ci);
-                        ti = vf_fma(ti, wi[l][j], cr);
-                    }
-                    wr[l][r] = tr;
-                    wi[l][r] = ti;
-                }
-        }
-        /* W and nvar of the four groups to a small buffer, then the apply
-         * loop per group with replicated loads (LD1R, load pipe only): the
-         * by-element FMLA form needed all of W in registers (2 NL NR
-         * vectors, 32 for 4x4) and spilled. Layout: coefficient k of lane j
-         * at wb[4 k + j]; k = wr(l, r), wi(l, r), then nvar(l). */
-        float wb[4 * (2 * MAXL * MAXR + MAXL)];
-        UNR for (int l = 0; l < NL; l++) {
-            UNR for (int r = 0; r < NR; r++) {
-                vf_st(wb + 4 * (l * NR + r), wr[l][r]);
-                vf_st(wb + 4 * (NL * NR + l * NR + r), wi[l][r]);
-            }
-            vf_st(wb + 4 * (2 * NL * NR + l), nv[l]);
-        }
-        for (int j = 0; j < 4; j++) {
-            vf cr[MAXL][MAXR], ci[MAXL][MAXR], nvj[MAXL];
-            UNR for (int l = 0; l < NL; l++) {
-                UNR for (int r = 0; r < NR; r++) {
-                    cr[l][r] = vf_ld1r(wb + 4 * (l * NR + r) + j);
-                    ci[l][r] = vf_ld1r(wb + 4 * (NL * NR + l * NR + r) + j);
-                }
-                nvj[l] = vf_ld1r(wb + 4 * (2 * NL * NR + l) + j);
-            }
-            for (int t = 0; t < S; t += 4) {
-                const size_t re = (g0 + j) * S + t;
-                vf yr[MAXR], yi[MAXR];
-                UNR for (int r = 0; r < NR; r++)
-                    vf_ld2(yp[r] + 2 * re, &yr[r], &yi[r]);
-                UNR for (int l = 0; l < NL; l++) {
-                    vf xr = vf_mul(yr[0], cr[l][0]), xi = vf_mul(yi[0], cr[l][0]);
-                    xr = vf_fms(xr, yi[0], ci[l][0]);
-                    xi = vf_fma(xi, yr[0], ci[l][0]);
-                    UNR for (int r = 1; r < NR; r++) {
-                        xr = vf_fma(xr, yr[r], cr[l][r]);
-                        xr = vf_fms(xr, yi[r], ci[l][r]);
-                        xi = vf_fma(xi, yi[r], cr[l][r]);
-                        xi = vf_fma(xi, yr[r], ci[l][r]);
-                    }
-                    vf_st2(xp[l] + 2 * re, xr, xi);
-                    vf_st(np[l] + re, nvj[l]);
-                }
-            }
-        }
+        for (int b = dx; b < cb; b++)
+            grp_apply(NR, NL, S, yp, xp, np, 4 * (size_t)(b0 + b), wbuf + 4 * K * b);
     }
 }
 
@@ -575,6 +618,7 @@ _Static_assert(offsetof(struct kargs, h) == 64 && offsetof(struct kargs, x) == 3
                "struct kargs layout is hard-coded in eq_a55.S (eq/tools/gen_eq_a55.py)");
 
 EQ_HIDDEN int eq_use_asm = 1;
+EQ_HIDDEN int eq_kernel_set = -1;   /* -1 by core type, 1 a55, 2 lq */
 
 #if EQ_NEON && defined(EQ_HAVE_A55)
 /* Generated assembly, two kernel sets: eq_a55_* scheduled with the issue
@@ -631,7 +675,6 @@ static const struct kset kset_lq = {
 };
 
 /* kernel set for the calling core: eq_kernel_set overrides (tests) */
-EQ_HIDDEN int eq_kernel_set = -1;   /* -1 auto, 1 a55, 2 lq */
 static const struct kset *kset_now(void)
 {
     int k = eq_kernel_set;
