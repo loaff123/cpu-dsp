@@ -94,6 +94,21 @@ void dsp_demod_llr_cs16_i8(const dsp_mod_t *m, const dsp_cs16_t *x, size_t nsym,
 void dsp_demod_llr_cs16_i16(const dsp_mod_t *m, const dsp_cs16_t *x, size_t nsym,
                             float n0, const float *sinr, int16_t *llr);
 
+/* Approximate (faster) variants: for square QAM from 16QAM up, the
+ * slope-1 "simplified max-log" demapper (LLR of plane 0 = f y, plane k =
+ * -f (|z_(k-1)| - 2^(m-k) d)), as ArmRAL and many PHYs use. Exact on each
+ * plane's segment around its decision boundaries, smaller in magnitude
+ * further out (see docs/design.md for the error and BLER). Same scale
+ * and conventions; other schemes are demapped exactly. */
+void dsp_demod_llr_cf32_i8_approx(const dsp_mod_t *m, const dsp_cf32_t *x, size_t nsym,
+                                  float n0, const float *sinr, int8_t *llr);
+void dsp_demod_llr_cf32_i16_approx(const dsp_mod_t *m, const dsp_cf32_t *x, size_t nsym,
+                                   float n0, const float *sinr, int16_t *llr);
+void dsp_demod_llr_cs16_i8_approx(const dsp_mod_t *m, const dsp_cs16_t *x, size_t nsym,
+                                  float n0, const float *sinr, int8_t *llr);
+void dsp_demod_llr_cs16_i16_approx(const dsp_mod_t *m, const dsp_cs16_t *x, size_t nsym,
+                                   float n0, const float *sinr, int16_t *llr);
+
 /* Descrambling fused into demapping (TS 38.211 6.3.1.1 / 7.3.1.1, TS
  * 36.211 5.3.1 / 6.3.1): the LLR of bit k is negated where c(k) = 1.
  * c is the scrambling sequence packed MSB first (c(k) is bit 7 - k%8 of

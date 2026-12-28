@@ -63,11 +63,11 @@ static void ref_demod(const dsp_mod_t *m, const dsp_cf32_t *x, size_t n, double 
 }
 
 #ifdef WITH_ARMRAL
-enum { NDEM = 4 };
-static const char *dname[NDEM] = {"cs16", "cf32", "float-ref", "ArmRAL"};
+enum { NDEM = 5 };
+static const char *dname[NDEM] = {"cs16", "cf32", "float-ref", "cs16-approx", "ArmRAL"};
 #else
-enum { NDEM = 3 };
-static const char *dname[NDEM] = {"cs16", "cf32", "float-ref"};
+enum { NDEM = 4 };
+static const char *dname[NDEM] = {"cs16", "cf32", "float-ref", "cs16-approx"};
 #endif
 
 static void channel(const dsp_mod_t *m, const uint8_t *bits, size_t n, double n0, dsp_cf32_t *x, dsp_cs16_t *y)
@@ -92,6 +92,8 @@ static void demod(int dm, const dsp_mod_t *m, const dsp_cf32_t *x, const dsp_cs1
         dsp_demod_llr_cf32_i8(m, x, n, (float)n0, NULL, llr);
     else if (dm == 2)
         ref_demod(m, x, n, n0, llr);
+    else if (dm == 3)
+        dsp_demod_llr_cs16_i8_approx(m, y, n, (float)n0, NULL, llr);
 #ifdef WITH_ARMRAL
     else {
         /* ArmRAL scales by 1/ulp: the same LLR scale as ours (4 x natural,
@@ -112,7 +114,7 @@ static int run_acc(int argc, char **argv)
 {
     const char *names[] = {"qpsk", "16qam", "64qam", "256qam", "1024qam"};
     printf("%-8s %5s | %-26s | mean |err|, max |err|, share |err| > 1 (int8 LSB)\n", "scheme", "SNR", "demapper");
-    for (int sch = 0; sch < 4 + (NDEM == 3); sch++) {
+    for (int sch = 0; sch < 4 + (NDEM == 4); sch++) {
         const dsp_mod_t *m = dsp_mod_nr(DSP_MOD_QPSK + sch);
         const int q = dsp_mod_bits(m);
         const size_t n = 4096;

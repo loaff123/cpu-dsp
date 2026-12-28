@@ -171,6 +171,45 @@ void dsp_demod_llr_cs16_i16(const dsp_mod_t *m, const dsp_cs16_t *x, size_t nsym
         dsp_qam_llr_cs16(m, x, nsym, n0, sinr, llr, 1);
 }
 
+/* Approximate demapping: square QAM from 16QAM up, otherwise exact. */
+#define APPROX(m) ((m)->kind == MODK_QAM && (m)->m >= 2)
+
+void dsp_demod_llr_cf32_i8_approx(const dsp_mod_t *m, const dsp_cf32_t *x, size_t nsym, float n0,
+                                  const float *sinr, int8_t *llr)
+{
+    if (APPROX(m))
+        dsp_qam_approx_cf32(m, x, nsym, n0, sinr, llr, 0);
+    else
+        dsp_demod_llr_cf32_i8(m, x, nsym, n0, sinr, llr);
+}
+
+void dsp_demod_llr_cf32_i16_approx(const dsp_mod_t *m, const dsp_cf32_t *x, size_t nsym, float n0,
+                                   const float *sinr, int16_t *llr)
+{
+    if (APPROX(m))
+        dsp_qam_approx_cf32(m, x, nsym, n0, sinr, llr, 1);
+    else
+        dsp_demod_llr_cf32_i16(m, x, nsym, n0, sinr, llr);
+}
+
+void dsp_demod_llr_cs16_i8_approx(const dsp_mod_t *m, const dsp_cs16_t *x, size_t nsym, float n0,
+                                  const float *sinr, int8_t *llr)
+{
+    if (APPROX(m))
+        dsp_qam_approx_cs16(m, x, nsym, n0, sinr, llr, 0);
+    else
+        dsp_demod_llr_cs16_i8(m, x, nsym, n0, sinr, llr);
+}
+
+void dsp_demod_llr_cs16_i16_approx(const dsp_mod_t *m, const dsp_cs16_t *x, size_t nsym, float n0,
+                                   const float *sinr, int16_t *llr)
+{
+    if (APPROX(m))
+        dsp_qam_approx_cs16(m, x, nsym, n0, sinr, llr, 1);
+    else
+        dsp_demod_llr_cs16_i16(m, x, nsym, n0, sinr, llr);
+}
+
 /* Negate llr[k] where bit k of the packed sequence c is 1. */
 static void descramble(int8_t *llr, const uint8_t *c, size_t n)
 {

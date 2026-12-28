@@ -19,9 +19,12 @@ Features:
   per-block noise variance or per-symbol SINR to `int8` or `int16` LLRs at
   cpu-fec's scale (4 x natural LLR, positive = bit 0, +-127), on an
   absolute scale so HARQ soft combining works;
+- an optional approximate (slope-1, ArmRAL-style) QAM demapper,
+  `dsp_demod_llr_*_approx`, for the fastest path;
 - descrambling fused into demapping (scrambling sequence as packed input);
 - hard decisions and EVM;
-- NEON kernels for Cortex-A55/A78, bit-identical to the portable C path.
+- NEON kernels for Cortex-A55/A78 and generated A55-scheduled assembly for
+  the QAM demappers, bit-identical to the portable C path.
 
 ```c
 #include "dsp/modem.h"
@@ -52,23 +55,31 @@ rates with the cpu-fec decoders; `bench_modem` measures throughput on a
 real core; `tools/trace_mca.py` and `tools/perf_table.py` give llvm-mca
 cycle estimates for Cortex-A55, A78 and Neoverse N1.
 
-## Performance (llvm-mca, cycles per symbol, 1024 symbols per call)
+## Performance (cycles per symbol, 1024 symbols per call)
 
-A55 / A78 / Neoverse N1 (LLVM 21 models; N1 as A78-class cross-check),
-traced over a full call, against ArmRAL 26.10 traced the same way:
+Traced over a full call. HW A55: the issue rules measured on silicon
+(cpu-dsp #9, `a55sched.HwMachine`); then llvm-mca A55 / A78 / Neoverse N1
+(LLVM 21 models). ArmRAL 26.10 traced the same way:
 
-| | this library | ArmRAL |
-|---|---|---|
-| QPSK demap cs16 > int8 | 2.86 / 0.83 / 0.68 | 3.18 / 0.91 / 0.48 |
-| 16QAM demap | 5.08 / 2.18 / 1.98 | 4.58 / 1.80 / 1.12 |
-| 64QAM demap | 8.68 / 4.63 / 3.85 | 5.96 / 2.68 / 1.74 |
-| 256QAM demap | 13.27 / 7.06 / 5.94 | 7.87 / 3.33 / 2.49 |
-| 1024QAM demap | 27.47 / 14.43 / 9.78 | - |
-| QPSK map packed > cs16 | 1.61 / 0.93 / 0.59 | 1.96 / 0.93 / 0.57 |
-| 16QAM map | 3.57 / 2.52 / 1.39 | 5.90 / 2.12 / 0.82 |
-| 64QAM map | 4.50 / 3.00 / 1.31 | 6.92 / 2.38 / 1.33 |
-| 256QAM map | 4.23 / 2.95 / 1.28 | 5.42 / 2.12 / 1.45 |
-| 8PSK / 16APSK / S2X 32APSK (4+12+16rb) demap | 11.7 / 16.4 / 25.2 (A55) | - |
+| operation | scheme | this library: HW A55 | llvm-mca A55 / A78 / N1 | ArmRAL: HW A55 | llvm-mca A55 / A78 / N1 |
+|---|---|---|---|---|---|
+| demap exact | qpsk | 1.65 | 2.01 / 1.15 / 0.85 | 2.94 | 2.69 / 0.78 / 0.41 |
+| demap approx | qpsk | 1.66 | 2.02 / 1.15 / 0.86 | 2.94 | 2.69 / 0.78 / 0.41 |
+| demap exact | 16qam | 4.08 | 5.07 / 2.20 / 2.12 | 4.07 | 4.07 / 1.66 / 1.03 |
+| demap approx | 16qam | 2.83 | 3.68 / 1.71 / 1.50 | 4.07 | 4.07 / 1.66 / 1.03 |
+| demap exact | 64qam | 7.64 | 8.96 / 4.60 / 4.01 | 4.83 | 5.44 / 2.55 / 1.65 |
+| demap approx | 64qam | 4.28 | 5.11 / 2.49 / 2.24 | 4.83 | 5.44 / 2.55 / 1.65 |
+| demap exact | 256qam | 11.00 | 12.08 / 6.61 / 5.89 | 7.21 | 7.45 / 3.20 / 2.40 |
+| demap approx | 256qam | 5.69 | 5.97 / 3.09 / 3.09 | 7.21 | 7.45 / 3.20 / 2.40 |
+| map | qpsk | 1.39 | 1.41 / 0.88 / 0.56 | 1.63 | 1.63 / 0.84 / 0.52 |
+| map | 16qam | 3.28 | 3.35 / 2.46 / 1.36 | 5.55 | 5.56 / 2.02 / 0.76 |
+| map | 64qam | 4.29 | 4.27 / 2.94 / 1.28 | 6.83 | 6.58 / 2.28 / 1.27 |
+| map | 256qam | 4.03 | 4.02 / 2.89 / 1.25 | 5.06 | 5.06 / 2.03 / 1.39 |
+
+The exact max-log demapper (the default) needs more instructions than the
+threshold approximation ArmRAL uses; `dsp_demod_llr_*_approx` uses that
+approximation too and is faster than ArmRAL on the A55. Neither changes
+the BLER with cpu-fec's LDPC decoder (design.md).
 
 All kernels, cf32 paths and the per-symbol SINR variants: docs/design.md.
 

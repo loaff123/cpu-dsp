@@ -468,6 +468,53 @@ static void test_llr(int verbose)
                     }
                 CHECK(!bad8 && !bad16, "%s cs16 simd/scalar ps=%d: %d %d", m->name, ps, bad8, bad16);
             }
+            /* approximate demapper: same signs as exact max-log, never larger
+             * (it keeps slope 1 where max-log is steeper); SIMD == scalar */
+            if (m->kind == MODK_QAM && m->m >= 2) {
+                static int8_t a8[NS * 10], a8b[NS * 10];
+                double se = 0, me = 0;
+                long cnt = 0;
+                int badsign = 0;
+                for (int pass = 0; pass < 2; pass++) {
+                    if (pass)
+                        dsp_demod_llr_cf32_i8_approx(m, x, NS, (float)n0, NULL, a8);
+                    else
+                        dsp_demod_llr_cs16_i8_approx(m, y, NS, (float)n0, NULL, a8);
+                    for (int k = 0; k < NS; k++) {
+                        double L[10];
+                        ref_llr(m, pass ? x[k].re : y[k].re / 8192.0, pass ? x[k].im : y[k].im / 8192.0, (size_t)k,
+                                (float)n0, 0, L);
+                        for (int i = 0; i < q; i++) {
+                            double r = clipr(L[i], 127), a = a8[k * q + i];
+                            badsign += (a > 1 && r < -1) || (a < -1 && r > 1) || fabs(a) > fabs(r) + 1.5;
+                            double e = fabs(a - r);
+                            se += e;
+                            me = e > me ? e : me;
+                            cnt++;
+                        }
+                    }
+                }
+                CHECK(!badsign, "%s approx sign/magnitude %d", m->name, badsign);
+                if (verbose)
+                    printf("%-26s %5.1f | approx vs max-log: mean %.2f max %.0f LSB\n", m->name, snrs[si], se / cnt, me);
+                for (int ps = 0; ps < 2; ps++) {
+                    const float *sp = ps ? sinr : NULL;
+                    dsp_demod_llr_cs16_i8_approx(m, y, NS, (float)n0, sp, a8);
+                    dsp_demod_llr_cs16_i16_approx(m, y, NS, (float)n0, sp, l16);
+                    for (int k = 0; k < NS; k++) {
+                        dsp_demod_llr_cs16_i8_approx(m, y + k, 1, (float)n0, sp ? sp + k : NULL, a8b + k * q);
+                        dsp_demod_llr_cs16_i16_approx(m, y + k, 1, (float)n0, sp ? sp + k : NULL, l16b + k * q);
+                    }
+                    CHECK(!memcmp(a8, a8b, NS * q) && !memcmp(l16, l16b, 2 * NS * q), "%s approx cs16 simd", m->name);
+                    dsp_demod_llr_cf32_i8_approx(m, x, NS, (float)n0, sp, a8);
+                    dsp_demod_llr_cf32_i16_approx(m, x, NS, (float)n0, sp, l16);
+                    for (int k = 0; k < NS; k++) {
+                        dsp_demod_llr_cf32_i8_approx(m, x + k, 1, (float)n0, sp ? sp + k : NULL, a8b + k * q);
+                        dsp_demod_llr_cf32_i16_approx(m, x + k, 1, (float)n0, sp ? sp + k : NULL, l16b + k * q);
+                    }
+                    CHECK(!memcmp(a8, a8b, NS * q) && !memcmp(l16, l16b, 2 * NS * q), "%s approx cf32 simd", m->name);
+                }
+            }
             /* absolute scale (HARQ): doubling n0 halves every unsaturated LLR */
             {
                 int16_t a16[NS * 10], b16[NS * 10];
