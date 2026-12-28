@@ -422,7 +422,7 @@ def midRq(R):
     One p, s >= 8: x[q + sm*j] -> y[q + s*j] (+nc), twiddles fixed."""
     k = Kernel('f32_mid%dq' % R)
     k.p8 = {'x0': 'x26'}
-    k.gpool = ['x3', 'x27', 'x28', 'x9']
+    k.gpool = ['x3', 'x4', 'x5', 'x6', 'x27', 'x28']   # x4-x6 only feed the prologue
     k.save = ['x26', 'x27', 'x28']   # x19-x25 are saved by its own prologue
     k.count = 'x2'
     k.fixed = {'cst': 'v30', 'cst2': 'v31', 'tw0': 'v28', 'tw1': 'v29'}
