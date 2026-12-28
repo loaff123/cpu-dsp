@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CPUS = ['cortex-a55', 'cortex-a78', 'neoverse-n1']
+CPUS = ['a55-hw', 'cortex-a55', 'cortex-a78', 'neoverse-n1']
 POW2 = [128, 256, 512, 1024, 2048, 4096, 8192]
 DFTS = [12, 36, 144, 300, 1200, 3240]
 CASES = ([('cf32', n) for n in POW2 + DFTS] + [('cs16', n) for n in POW2 + DFTS] +

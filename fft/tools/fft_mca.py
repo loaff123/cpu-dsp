@@ -14,7 +14,12 @@ become plain branches. Caches and branch prediction are not modelled.
 
   fft_mca.py [--cpus cortex-a55,cortex-a78,neoverse-n1] [--funcs] binary args...
 
-Prints the instruction count and one cycle count per CPU model.
+Prints the instruction count and one cycle count per CPU model; a55-hw is
+the A55 under the issue rules measured on silicon (tools/a55sched.py
+HwMachine via sort/tools/hw_a55.py: q-form ASIMD ops one per cycle in the
+first slot, LDR Q two cycles without ASIMD issue, STR Q unpaired with
+ASIMD, multi-register accesses as one 128-bit access per register,
+latencies from llvm-mca where not measured).
 """
 import collections
 import os
@@ -22,6 +27,14 @@ import re
 import subprocess
 import sys
 import tempfile
+
+# HwMachine (the A55 issue rules measured on silicon, tools/a55sched.py) on
+# a straight-line stream: the sort library's hw_a55 module
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'sort', 'tools'))
+try:
+    import hw_a55
+except ImportError:      # pragma: no cover
+    hw_a55 = None
 
 
 def disasm(binary):
@@ -109,9 +122,40 @@ def mca(body, cpu):
     return int(m.group(1))
 
 
+def mca_lat(body):
+    """llvm-mca cortex-a55 latency of each line (HwMachine takes latencies
+    it has not measured from llvm-mca)"""
+    with tempfile.NamedTemporaryFile('w', suffix='.s', delete=False, dir=os.environ.get('MCA_TMP')) as f:
+        f.write('.Lt:\n' + '\n'.join(body) + '\n')
+        src = f.name
+    try:
+        r = subprocess.run(['llvm-mca', '-mtriple=aarch64', '-mcpu=cortex-a55', '-iterations=1',
+                            '-mattr=+rdm,+aes', '-all-views=false', '-instruction-info', src],
+                           capture_output=True, text=True)
+    finally:
+        os.unlink(src)
+    lat, on = [], False
+    for ln in r.stdout.splitlines():
+        if 'Instructions:' in ln:
+            on = True
+            continue
+        if on:
+            p = ln.split()
+            if len(p) >= 3 and p[0].isdigit():
+                lat.append(int(p[1]))
+    return lat if len(lat) == len(body) else None
+
+
+def hw(body):
+    if hw_a55 is None:
+        return None
+    lat = mca_lat(body)
+    return hw_a55.cycles(body, lat) if lat else None
+
+
 def main():
     argv = sys.argv[1:]
-    cpus, funcs = ['cortex-a55', 'cortex-a78', 'neoverse-n1'], False
+    cpus, funcs = ['a55-hw', 'cortex-a55', 'cortex-a78', 'neoverse-n1'], False
     while argv and argv[0].startswith('--'):
         if argv[0] == '--cpus':
             cpus = argv[1].split(',')
@@ -122,7 +166,8 @@ def main():
         else:
             sys.exit('unknown option ' + argv[0])
     body, cnt = trace(argv[0], argv[1:])
-    print('instructions %d ' % len(body) + ' '.join('%s %s' % (c, mca(body, c)) for c in cpus))
+    print('instructions %d ' % len(body) +
+          ' '.join('%s %s' % (c, hw(body) if c == 'a55-hw' else mca(body, c)) for c in cpus))
     if funcs:
         for k, v in cnt.most_common(15):
             print('  %-40s %d' % (k, v))

@@ -22,7 +22,17 @@ around them are adjusted.
 import os
 import re
 import subprocess
+import sys
 import tempfile
+
+# Scheduling model: 'hw' = the issue rules measured on an A55
+# (tools/a55sched.py HwMachine, docs/design.md "Measured on silicon"),
+# 'mca' = llvm-mca's cortex-a55 model (what the kernels were first
+# scheduled for). GEN_MODEL=mca selects the old model.
+MODEL = os.environ.get('GEN_MODEL', 'hw')
+# HwMachine kinds and the pairs that cannot issue in one cycle
+HW_CONFLICT = {frozenset(p) for p in ('v', 'vL', 'vS', 'Si', 'Sm', 'S', 'Li', 'l', 'lL', 'L', 'm', 'b')}
+HW_ORDER = 'vLliamSb'     # emission order inside a cycle (ASIMD first, L before S)
 
 ADDC = {'fadd', 'fsub', 'fneg', 'add', 'sub', 'shadd', 'shsub', 'sqadd', 'sqsub', 'zip1', 'zip2',
         'trn1', 'trn2', 'uzp1', 'uzp2', 'ext', 'mov', 'sxtl', 'scvtf', 'fcvtns', 'sqxtn', 'srhadd',
@@ -34,9 +44,16 @@ VLAT = {'shadd': 2, 'shsub': 2, 'srhadd': 2, 'sqadd': 3, 'sqsub': 3}
 
 
 class Op:
-    def __init__(s, fmt, dst, src, cls, lat, ld=0, st=0, tied=False, ptr=None, off=0, regoff=False):
+    def __init__(s, fmt, dst, src, cls, lat, ld=0, st=0, tied=False, ptr=None, off=0, regoff=False,
+                 hk=None, span=1):
         s.fmt, s.dst, s.src, s.cls, s.lat = fmt, list(dst), list(src), cls, lat
         s.ld, s.st = ld, st            # cycles the load/store pipe is held
+        # HwMachine kind (v ASIMD, L 128-bit load, l 64-bit load, i INS from
+        # a GPR, S 128-bit store, a ALU, b branch) and the number of
+        # consecutive cycles it issues in (ST2/ST4/STP and LD2 count one
+        # 128-bit access per register, as tools/hw_a55.py does)
+        s.hk = hk or {'add': 'v', 'mul': 'v', 'ld': 'L', 'st': 'S', 'alu': 'a', 'br': 'b'}[cls]
+        s.span = span
         s.tied = tied                  # dst[0] shares src[0]'s register (accumulate)
         s.ptr, s.off, s.regoff = ptr, off, regoff
         s.t = None
@@ -54,6 +71,9 @@ class Kernel:
         s.fixed = {}         # value -> 'vN'
         s.bumps = {}         # ptr -> bytes per iteration
         s.count = None       # GPR holding the iteration count
+        s.gpool = []         # free GPRs for temporaries (values named xg_...)
+        s.p8 = {}            # ptr -> register holding ptr + 8 (split register-offset loads)
+        s.split = MODEL == 'hw'   # 128-bit loads as LDR D + LDR X + INS
 
     # vector ops
     def v(s, mn, d, *srcs, arr='4s', tied=False, lane=None):
@@ -70,7 +90,25 @@ class Kernel:
     def raw(s, fmt, dst, src, cls, lat=4):
         s.ops.append(Op(fmt, dst, src, cls, lat))
 
-    def ldq(s, d, ptr, off, regoff=None):
+    def ldq(s, d, ptr, off, regoff=None, ptr8=None):
+        """128-bit load. With split (HwMachine): LDR D + LDR X + INS, which
+        pair behind ASIMD ops for free where LDR Q takes two cycles without
+        ASIMD issue. A register-offset load needs ptr8 = ptr + 8."""
+        ptr8 = ptr8 or s.p8.get(ptr)
+        if s.split and (ptr8 or not regoff):
+            lo, g = d + '_lo', 'xg_' + d
+            if regoff:
+                s.ops.append(Op('ldr\td{d0n}, [%s, %s]' % (ptr, regoff), [lo], [], 'ld', 4, ld=1, ptr=ptr,
+                                regoff=True, hk='l'))
+                s.ops.append(Op('ldr\t{d0}, [%s, %s]' % (ptr8, regoff), [g], [], 'ld', 4, ld=1, ptr=ptr8,
+                                regoff=True, hk='l'))
+            else:
+                s.ops.append(Op('ldr\td{d0n}, [%s, #{off}]' % ptr, [lo], [], 'ld', 3, ld=1, ptr=ptr, off=off,
+                                hk='l'))
+                s.ops.append(Op('ldr\t{d0}, [%s, #{off}]' % ptr, [g], [], 'ld', 3, ld=1, ptr=ptr,
+                                off=off + 8, hk='l'))
+            s.ops.append(Op('ins\t{d0}.d[1], {s1}', [d], [lo, g], 'alu', 3, tied=True, hk='i'))
+            return
         if regoff:
             s.ops.append(Op('ldr\tq{d0n}, [%s, %s]' % (ptr, regoff), [d], [], 'ld', 4, ld=1, ptr=ptr,
                             regoff=True))
@@ -78,12 +116,13 @@ class Kernel:
             s.ops.append(Op('ldr\tq{d0n}, [%s, #{off}]' % ptr, [d], [], 'ld', 3, ld=1, ptr=ptr, off=off))
 
     def ldd(s, d, ptr, off):
-        s.ops.append(Op('ldr\td{d0n}, [%s, #{off}]' % ptr, [d], [], 'ld', 3, ld=1, ptr=ptr, off=off))
+        s.ops.append(Op('ldr\td{d0n}, [%s, #{off}]' % ptr, [d], [], 'ld', 3, ld=1, ptr=ptr, off=off,
+                        hk='l'))
 
     def ld2(s, ds, ptr, arr='4s'):
         s.tuples.append(list(ds))
         s.ops.append(Op('ld2\t{{{d0}.%s, {d1}.%s}}, [%s]' % (arr, arr, ptr), ds, [], 'ld', 7, ld=4,
-                        ptr=ptr, regoff=True))
+                        ptr=ptr, regoff=True, span=2))
 
     def stq(s, v, ptr, off):
         s.ops.append(Op('str\tq{s0n}, [%s, #{off}]' % ptr, [], [v], 'st', 1, st=1, ptr=ptr, off=off))
@@ -94,16 +133,22 @@ class Kernel:
 
     def stp(s, a, b, ptr, off):
         s.ops.append(Op('stp\tq{s0n}, q{s1n}, [%s, #{off}]' % ptr, [], [a, b], 'st', 1, st=1,
-                        ptr=ptr, off=off))
+                        ptr=ptr, off=off, span=2))
 
     def stn(s, n, vs, ptr, arr='4s', half=False):
         s.tuples.append(list(vs))
         regs = ', '.join('{s%d}.%s' % (k, arr) for k in range(n))
         s.ops.append(Op('st%d\t{{%s}}, [%s]' % (n, regs, ptr), [], vs, 'st', 1, st=4,
-                        ptr=ptr, regoff=True))
+                        ptr=ptr, regoff=True, span=n))
 
     def bump(s, ptr, inc):
         s.bumps[ptr] = inc
+        if ptr in s.p8 and any(o.ptr == s.p8[ptr] for o in s.ops):
+            s.bumps[s.p8[ptr]] = inc
+
+    def setup8(s):
+        """prologue lines for the ptr + 8 registers that are used"""
+        return ['\tadd\t%s, %s, #8' % (r, p) for p, r in s.p8.items() if any(o.ptr == r for o in s.ops)]
 
 
 # ---------------------------------------------------------------- schedule
@@ -198,15 +243,22 @@ def _wlat(o):
     return o.lat
 
 
-def _okey(k, o):
-    """emission key: slot, then write-back latency (stores first, branch last)"""
+def _rank(o):
+    """position inside a cycle"""
+    if MODEL == 'hw':
+        return HW_ORDER.index(o.hk)
     wl = _wlat(o)
     wl = -1 if wl is None else wl
     if o.cls == 'add':
         wl = -2
     if o.cls == 'br':
         wl = 99
-    return (o.t % k.ii, wl, k.ops.index(o))
+    return wl
+
+
+def _okey(k, o):
+    """emission key: slot, then the position inside the cycle"""
+    return (o.t % k.ii, _rank(o), k.ops.index(o))
 
 
 def _before(k, a, b):
@@ -246,15 +298,22 @@ def _wlat(o):
     return o.lat
 
 
-def _okey(k, o):
-    """emission key: slot, then write-back latency (stores first, branch last)"""
+def _rank(o):
+    """position inside a cycle"""
+    if MODEL == 'hw':
+        return HW_ORDER.index(o.hk)
     wl = _wlat(o)
     wl = -1 if wl is None else wl
     if o.cls == 'add':
         wl = -2
     if o.cls == 'br':
         wl = 99
-    return (o.t % k.ii, wl, k.ops.index(o))
+    return wl
+
+
+def _okey(k, o):
+    """emission key: slot, then the position inside the cycle"""
+    return (o.t % k.ii, _rank(o), k.ops.index(o))
 
 
 def _macu(o):
@@ -321,8 +380,48 @@ def _place(mrt, ii, t, o):
         mrt[(t + d) % ii]['st'] = True
 
 
+def _cells(o, t):
+    """cycles an op issues in (one entry per 128-bit access)"""
+    if o.hk == 'L':
+        return [t + 2 * j for j in range(o.span)]
+    return [t + j for j in range(o.span)]
+
+
+def _slot_ok_hw(mrt, ii, t, o):
+    """HwMachine rules on the modulo table: at most two ops per cycle, at
+    most one q-form ASIMD op (emitted first), no conflicting pair
+    (HW_CONFLICT), and after an LDR Q no ASIMD op, INS or load in the next
+    cycle."""
+    cells = _cells(o, t)
+    if len(cells) > ii:
+        return False
+    for c in cells:
+        ent = mrt[c % ii]['ops']
+        if len(ent) >= 2:
+            return False
+        for x in ent:
+            if frozenset(o.hk + x.hk) in HW_CONFLICT:
+                return False
+        if o.hk in 'vilL' and any(x.hk == 'L' for x in mrt[(c - 1) % ii]['ops']):
+            return False
+        if o.hk == 'L' and any(x.hk in 'vilL' for x in mrt[(c + 1) % ii]['ops']):
+            return False
+    return True
+
+
+def _place_hw(mrt, ii, t, o):
+    for c in _cells(o, t):
+        mrt[c % ii]['ops'].append(o)
+
+
+def _unplace_hw(mrt, ii, t, o):
+    for c in _cells(o, t):
+        mrt[c % ii]['ops'].remove(o)
+
+
 CTL_SUBS = Op('subs', [], [], 'alu', 3)
 CTL_BR = Op('b', [], [], 'br', 1)        # retires in order with latency 1
+
 
 
 def _try(ops, order, pred, succ, ii):
@@ -383,12 +482,12 @@ def _try(ops, order, pred, succ, ii):
         if not isbump[i]:
             continue
         p = ops[i].ptr[1]
-        keys = [(t[j] % ii, -1 if _wlat(ops[j]) is None else _wlat(ops[j])) for j in range(n)
+        keys = [(t[j] % ii, _rank(ops[j])) for j in range(n)
                 if not isbump[j] and ops[j].ptr == p and ops[j].regoff]
         lo = min(keys) if keys else None
         hi = max(keys) if keys else None
         for tt in range(ii):
-            key = (tt, 3)
+            key = (tt, _rank(ops[i]))
             if keys and not (key < lo or key > hi):
                 continue
             if _slot_ok(mrt, ii, tt, ops[i]):
@@ -410,6 +509,10 @@ def _unplace(mrt, ii, t, o):  # noqa
 
 
 # ---------------------------------------------------------------- registers
+
+if MODEL == 'hw':
+    _slot_ok, _place, _unplace = _slot_ok_hw, _place_hw, _unplace_hw
+
 
 def allocate(k, vpool, max_unroll=3):
     """Modulo register allocation with modulo variable expansion: each SSA
@@ -482,22 +585,25 @@ def allocate(k, vpool, max_unroll=3):
         return False
 
     reg_iv, assign = {}, {}
-    pool = [int(r[1:]) for r in vpool]
+    vp = [int(r[1:]) for r in vpool]
+    gp = [int(r[1:]) for r in k.gpool]
     units.sort(key=lambda u: (-len(u[0]), -max(b_ - a_ for a_, b_ in u[1])))
     for keys, ivs in units:
         n = len(keys)
+        gpr = keys[0][0].startswith('xg_')      # GPR temporaries are named xg_...
+        pool, pfx = (gp, 'x') if gpr else (vp, 'v')
         for base in pool:
             regs = [base + j for j in range(n)]
             if any(r not in pool for r in regs):
                 continue
-            if any(overlap(ivs[j], reg_iv.get(regs[j], [])) for j in range(n)):
+            if any(overlap(ivs[j], reg_iv.get((pfx, regs[j]), [])) for j in range(n)):
                 continue
             for j in range(n):
-                reg_iv.setdefault(regs[j], []).append(ivs[j])
-                assign[keys[j]] = 'v%d' % regs[j]
+                reg_iv.setdefault((pfx, regs[j]), []).append(ivs[j])
+                assign[keys[j]] = '%s%d' % (pfx, regs[j])
             break
         else:
-            raise RuntimeError('out of vector registers')
+            raise RuntimeError('out of %s registers' % ('general' if gpr else 'vector'))
     k.U = U
 
     def reg(v, inst):
@@ -505,7 +611,8 @@ def allocate(k, vpool, max_unroll=3):
             return k.fixed[v]
         return assign[(find(v), inst % U)]
     k.regi = reg
-    k.used_v = sorted({int(r[1:]) for r in list(assign.values()) + list(k.fixed.values())})
+    k.used_v = sorted({int(r[1:]) for r in list(assign.values()) + list(k.fixed.values())
+                       if r.startswith('v')})
 
 
 # ---------------------------------------------------------------- emit
@@ -555,7 +662,7 @@ def _part(k, order, copy, sel, ctl=None):
     decrement to place after the cycle-0 ops (steady state only)."""
     bumped, lines, done = {}, [], ctl is None
     for o in order:
-        if not done and _okey(k, o)[:2] > (0, 3):
+        if not done and _okey(k, o)[:2] > (0, _rank(CTL_SUBS)):
             lines.append(ctl)
             done = True
         if isinstance(o.ptr, tuple):
@@ -622,6 +729,45 @@ def steady_lines(k):
         lines += _part(k, order, u, lambda s: True,
                        '\tsubs\t%s, %s, #1' % (k.count, k.count) if u == k.U - 1 else None)
     return lines + ['\tb.ne\t.Lx']
+
+
+def hw_cycles(lines, iters=6):
+    """HwMachine cycles per iteration of a loop body (tools/a55sched.py via
+    sort/tools/hw_a55.py; latencies HwMachine has not measured come from
+    llvm-mca): the difference between iters and 2 back-to-back copies."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'sort', 'tools'))
+    import hw_a55
+    body = [ln for ln in lines if ln.strip() and not ln.strip().endswith(':')]
+    def cyc(n):
+        seq = body * n
+        lat = _mca_lat(seq)
+        return hw_a55.cycles(seq, lat)
+    return (cyc(iters) - cyc(2)) / (iters - 2)
+
+
+def _mca_lat(lines):
+    with tempfile.NamedTemporaryFile('w', suffix='.s', delete=False,
+                                     dir=os.environ.get('MCA_TMP')) as f:
+        f.write('.Lx:\n' + '\n'.join(lines) + '\n')
+        src = f.name
+    try:
+        r = subprocess.run(['llvm-mca', '-mtriple=aarch64', '-mcpu=cortex-a55', '-iterations=1',
+                            '-mattr=+rdm', '-all-views=false', '-instruction-info', src],
+                           capture_output=True, text=True)
+    finally:
+        os.unlink(src)
+    lat, on = [], False
+    for ln in r.stdout.splitlines():
+        if 'Instructions:' in ln:
+            on = True
+            continue
+        if on:
+            p = ln.split()
+            if len(p) >= 3 and p[0].isdigit():
+                lat.append(int(p[1]))
+    if len(lat) != len(lines):
+        raise RuntimeError('llvm-mca latency listing incomplete: ' + r.stderr[:500])
+    return lat
 
 
 def mca_cycles(lines, cpu='cortex-a55', iters=100):
