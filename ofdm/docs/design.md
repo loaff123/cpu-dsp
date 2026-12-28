@@ -45,13 +45,64 @@ int16).
 
 ## Cortex-A55 scheduling
 
-llvm-mca's A55 model (and cpu-fec's tools/a55sched.py, which reproduces
-it) retires register writes in program order: an EOR (latency 1) behind
-an EXT, TBL or FMUL (latency 4) waits three cycles. GCC's A55 scheduler
-does not know this, so compiled NEON loops run at 1.5-2x their
-instruction count on the in-order core. The Gold loops are therefore
-also generated as assembly (tools/gen_gold_a55.py -> src/gold_a55.S) with
-that scheduler; see the tables in the README for the effect.
+The first version scheduled the A55 assembly against llvm-mca's A55 model,
+in which register writes retire in program order (an EOR behind an EXT,
+TBL or FMUL waits three cycles). Measurements on an i.MX 95 (issue #9)
+showed that model is wrong; see "Measured A55 rules" below.
+
+## Measured A55 rules
+
+tools/a55sched.py's `HwMachine` encodes the rules measured on silicon: no
+in-order write-back stall; one q-form ASIMD op per cycle, first slot only;
+LDR Q holds the load pipe for two cycles with no ASIMD issue; STR Q does
+not pair with ASIMD (it pairs with a load or ALU op); STP Q costs two STR
+Q; LDR D, LDR X and INS from a general register pair behind an ASIMD op
+for free; q-form SSHR is a full op; MADD about 2 cycles.
+
+What changed here:
+
+- The Gold loops are regenerated against HwMachine
+  (`GEN_MODEL=mca` gives the old rules). Their 16-byte inputs (bit
+  scrambling, LLR descrambling) load as LDR D + LDR X + INS, placed behind
+  ASIMD ops. HwMachine cycles per 512 bits, old schedule -> new: words
+  48 -> 48, packed 56 -> 52, masks 143 -> 140, bits 189 -> 172, bit
+  scrambling 270 -> 221, LLR descrambling 275 -> 225. LLR descrambling is
+  at the HwMachine bound: 172 ASIMD ops plus 32 STR Q that cannot pair.
+- Precoding got generated A55 kernels (tools/gen_precode_a55.py,
+  src/precode_a55_asm.S) for groups of 4 and 2 ports, cf32 and cs16, with
+  split loads behind the FMLA/SQRDMLAH chains; scheduled at the HwMachine
+  bound for 4 ports (ASIMD ops + STR Q). HwMachine cycles per RE, before
+  -> after: cf32 2x2 10.4 -> 7.9, 2x4 15.4 -> 12.2, 4x4 28.7 -> 22.2,
+  4x8 57.3 -> 44.3; cs16 1x2 4.2 -> 2.6, 2x2 6.7 -> 4.1, 2x4 10.1 -> 5.7,
+  4x4 14.4 -> 10.2, 4x8 28.8 -> 20.4. (llvm-mca's A55 model rates the new
+  cs16 kernels slower, 12.2 -> 15.5 at 4x4: it charges the in-order
+  write-back stall the hardware does not have.)
+- Split loads in compiled C were tried and dropped: GCC emits LDR D,
+  LDR X and INS back to back instead of behind ASIMD ops, and HwMachine
+  rates that form slower (cf32 4x4 32.7 vs 28.7, FFT-bin scaling 3.99 vs
+  3.48 cycles per bin). Compiled kernels keep LDR Q.
+- Copies (grid runs, CP insertion) stay LDR Q / STR Q: under the measured
+  rules a copy is load-bound at 8 bytes per cycle whichever form it takes
+  (LDR Q holds the load pipe two cycles; two 64-bit loads cannot pair),
+  and STR Q pairs behind LDR Q.
+- cs16 precoding now uses one rounding convention everywhere (the weight
+  is negated, sat(-b)); the C negated-x kernel and the scalar reference
+  used sat(-xi), which differed only at -32768.
+
+Rules the A55 kernels depend on that are not measured yet (asked for in
+issue #11):
+
+- latencies and issue of q-form EXT, TBL, CMTST, RBIT, REV64/REV32 (the
+  Gold and precode kernels take llvm-mca's 4/4/3/4/2 and assume they issue
+  like the measured EOR: one per cycle, first slot);
+- FMUL/FMLA by element (latency 4 assumed, one per cycle) and whether
+  they pair with LDR D / LDR X / INS like EOR does;
+- SQRDMULH/SQRDMLAH by element and by vector (latency 4 assumed);
+- load-to-use latency of LDR D and LDR X (4 assumed) and of INS (2);
+- ST2 / LD2 on 64- and 32-bit elements (the DM-RS type 1 mapping) and
+  DUP by lane + BSL (QPSK reference signals), which stay compiled C;
+- the unaligned-access penalties: the generators assume 8-byte aligned
+  buffers (an unaligned LDR D/X costs 2 more cycles, LDR Q 4).
 
 ## Resource-grid mapping
 
@@ -86,22 +137,21 @@ FMA pipes, so expect about half on hardware.
 
 ## A55 vs A78
 
-Kernels with two builds: precode (`-mtune=cortex-a55` and
-`-mtune=cortex-a78`). Measured in both models:
+Run-time selection per core (src/tune.c). What each core runs:
 
-| Kernel | A55 build on A55 | A78 build on A55 | A55 build on A78 | A78 build on A78 |
-|---|---|---|---|---|
-| precode cf32 4x4 | 24.2 | 24.7 | 18.1 | 18.1 |
-| precode cf32 1x2 | 8.4 | 9.1 | 4.0 | 4.0 |
-| precode cs16 4x4 | 13.4 | 12.2 | 5.6 | 5.6 |
+| Kernel | A55 cores | Out-of-order cores |
+|---|---|---|
+| Gold loops | generated assembly (HwMachine) | compiled intrinsics (same p^16 window) |
+| precode cf32, groups of 4 / 2 ports | generated assembly | `-mtune=cortex-a78` build |
+| precode cf32, remaining port | `-mtune=cortex-a55` build | `-mtune=cortex-a78` build |
+| precode cs16, groups of 4 / 2 ports | generated assembly | `-mtune=cortex-a78` build |
+| everything else | the same compiled code | the same compiled code |
 
-cf32 uses the per-core choice (the A55 build is 3-8% faster on the A55);
-for cs16 the A78 build wins on both and is used everywhere. The Gold
-kernels use the generated A55 assembly on A55 cores (LLR descrambling
-0.41 vs 0.69 cycles per LLR, words 0.13 vs 0.15 per bit, including call
-and start) and the compiled intrinsics (p^16 window, the same instruction
-count) on out-of-order cores, where the in-order write-back rule does not
-apply and the compiled code is at the NEON-throughput bound.
+The compiled builds, rechecked under HwMachine on the A55 (cycles per RE,
+A55 build / A78 build): cf32 1x2 7.40 / 8.40, 2x2 10.37 / 10.37, 4x4
+28.69 / 29.69, 1x4 14.74 / 16.74; cs16 1x2 4.19 / 4.57, 4x4 14.95 /
+14.45. The generated kernels now cover the cases where the choice
+mattered. On the A78 model the two builds are within 1%.
 
 ## Not done (yet)
 
