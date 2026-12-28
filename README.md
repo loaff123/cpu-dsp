@@ -54,8 +54,9 @@ each library's docs.
 | MIMO 2x2 MMSE per RE (ArmRAL: inverse + solve) | 29.9 | 41.0 | 1.4x |
 | MIMO 4x4 MMSE per RE (ArmRAL: inverse + solve, no Gram matrix) | 203 | 136 | **0.67x** |
 | MIMO 4x4 MMSE, one channel per 4 REs | 150 | 61.9 | **0.41x** |
-| QPSK soft demap cs16 to int8 (per symbol) | 2.86 | 3.18 | 1.1x |
-| 16QAM / 64QAM / 256QAM soft demap (per symbol) | 5.08 / 8.68 / 13.3 | 4.58 / 5.96 / 7.87 | **0.90x / 0.69x / 0.59x** |
+| QPSK soft demap cs16 to int8 (per symbol) | 2.01 | 2.69 | 1.3x |
+| 16QAM / 64QAM / 256QAM soft demap, exact max-log (per symbol) | 5.07 / 8.96 / 12.1 | 4.07 / 5.44 / 7.45 | **0.80x / 0.61x / 0.62x** |
+| 16QAM / 64QAM / 256QAM soft demap, approximate mode (per symbol) | 3.68 / 5.11 / 5.97 | 4.07 / 5.44 / 7.45 | 1.1x / 1.06x / 1.25x |
 | 16QAM / 64QAM / 256QAM mapping (per symbol) | 3.57 / 4.50 / 4.23 | 5.90 / 6.92 / 5.42 | 1.7x / 1.5x / 1.3x |
 
 The FFT comparison was re-measured independently of the agent that
@@ -97,9 +98,15 @@ silicon-measured A55 rules (#9): LDPC 9.6x, turbo 2.2x, FFT 3.1x, but
 small matrix inverses (0.4x), solve (0.5x) and polar decoding (0.66x)
 are still slower. Details in `compat/armral/docs/`.
 
-Second open item: ArmRAL's 16-256QAM soft demapper is faster (up to 1.7x
-on the A55 model, about 2x on A78-class models) because it uses a
-threshold approximation; the modem library computes exact max-log. At the
+Second open item: ArmRAL's 16-256QAM soft demapper is faster than the
+modem library's exact max-log default (about 1.6x at 64/256QAM on the A55,
+1.3-2.5x on A78-class models) because it uses a threshold approximation.
+The modem library now also has that approximation as an opt-in
+(`dsp_demod_llr_*_approx`, generated A55 assembly): under the A55 rules
+measured on silicon (#9) it is 1.4x / 1.1x / 1.3x faster than ArmRAL at
+16/64/256QAM (2.83 / 4.28 / 5.69 cycles per symbol against 4.07 / 4.83 /
+7.21), with the same LLR error as ArmRAL and unchanged BLER. On A78-class
+models it is level with (A78) or 1.3-1.5x behind (N1) ArmRAL. At the
 same LLR scale ArmRAL's LLRs are off by 4-10 LSB on average (up to 55)
 against 0.02 (up to 1) for the modem library. With the min-sum LDPC
 decoder both give the same BLER at 16/64/256QAM (1000 frames per point,
