@@ -66,9 +66,10 @@ known:;
         frozen[info[i]] = ARMRAL_POLAR_INFO_BIT;
     for (uint32_t i = 0; i < n_pc - n_pc_wm && i < ni; i++)
         frozen[info[ni - 1 - i]] = ARMRAL_POLAR_PARITY_BIT;
-    if (n_pc_wm && ni > n_pc) {          /* minimum row weight among the K most reliable */
+    if (n_pc_wm && ni > n_pc - n_pc_wm) {
+        /* minimum row weight among the K most reliable (at least one) */
         int best = 0;
-        for (uint32_t i = 1; i < k && i < ni - n_pc; i++)
+        for (uint32_t i = 1; i < k && i < ni - (n_pc - n_pc_wm); i++)
             if (popc(info[i]) < popc(info[best]))
                 best = (int)i;
         frozen[info[best]] = ARMRAL_POLAR_PARITY_BIT;
@@ -79,7 +80,7 @@ known:;
 armral_status armral_polar_subchannel_interleave(uint32_t n, uint32_t kplus, const uint8_t *frozen,
                                                  const uint8_t *c, uint8_t *u)
 {
-    if (log2n(n) < 0 || !frozen || !c || !u)
+    if (log2n(n) < 0 || !frozen || !u)   /* c is only read for information bits */
         return ARMRAL_ARGUMENT_ERROR;
     (void)kplus;
     unsigned y = 0;                      /* PC register, TS 38.212 5.3.1.2 */
