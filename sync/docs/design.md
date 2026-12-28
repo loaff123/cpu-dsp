@@ -207,6 +207,72 @@ per-lag reductions, all hypotheses per load) more than scheduling.
 and needed 2 bits of headroom. `armral_cmplx_vecmul_f32` over 839 samples
 (PRACH's frequency-domain product): 6.7 k / 2.3 k cycles.
 
+## The A55 rules measured on silicon (issue #9)
+
+Issue #9 timed a real Cortex-A55 and found llvm-mca's A55 model wrong in
+the ways that shaped the first kernels: there is no in-order write-back
+rule, `ldr q` holds the load pipe for two cycles during which no ASIMD op
+issues, `ldr d` + `ldr x` + `ins v.d[1], x` pair behind ASIMD ops for free,
+`str q` never pairs with ASIMD, and unaligned accesses block issue.
+`tools/a55sched.py` HwMachine implements those rules; `tools/hw_cost.py`
+costs a loop body with it, `tools/hw_sched.py` is a greedy list scheduler
+against it, and `tools/mca_trace.py` adds an A55-HW column (blocks costed
+with HwMachine, aligned accesses assumed: the trace has no addresses).
+
+The first PSS kernel's register-offset loads were chosen for the
+write-back rule that does not exist. Regenerated (`tools/gen_pss_a55.py`):
+
+- every 16-byte load is LDR D + LDR X + INS, each in the second issue slot
+  behind an SDOT;
+- the int8 stream is copied four times, copy s starting at sample s, so
+  every load the kernel needs is 8-byte aligned (copies cost ~1.5% of
+  the search);
+- the replica is double-buffered across alternate groups (two sets of six
+  registers), so the next group's loads can go anywhere in the current
+  one: the 96 SDOTs of a two-group body carry 84 load ops, 7 pointer
+  increments, the counter and the branch;
+- the last segment's metric/zip/store is list-scheduled together with the
+  next lag block's pointer setup and group-0 loads.
+
+DVB-S2 header correlator (`tools/gen_dvb_a55.py`): the intrinsics loop
+loaded every shifted view (one load per SDOT, unaligned); now each plane
+is three aligned split loads per 16 lags and the views are EXTs.
+
+| Kernel / workload | HwMachine before | HwMachine after | llvm-mca A55 before / after |
+|---|---|---|---|
+| PSS group (8 taps x 8 lags x 3 hyp; bound 48) | 84 (78 if aligned) | 48.5 | 51 / 95.5 |
+| GCC's intrinsics PSS group (A78 variant) | 113 | - | 101 |
+| PSS 20 ms, 1.92 Msps | 7.62 M | 5.27 M | 5.93 M / 9.25 M |
+| PSS 20 ms, 3.84 Msps | 27.2 M | 17.8 M | 20.3 M / 33.0 M |
+| PSS 20 ms, 1.92 Msps, nseg 4 | 8.17 M | 5.94 M | 6.26 M / 9.93 M |
+| DVB-S2 correlator, 16 lags, SOF / PLSC plane | 398 / 357 | 152 / 168 | |
+| DVB-S2 frame sync + PLSC, normal frame | 3.99 M | 2.22 M | 3.59 M / 2.52 M |
+
+("Before" end-to-end figures assume aligned loads, so they flatter the old
+kernels.) llvm-mca's A55 numbers get worse because its model charges the
+write-back rule the new code no longer avoids; the A78 variant (GCC's code)
+is unchanged, and the new code is bit-identical to it (tests force each
+variant end to end).
+
+ArmRAL 26.10 under HwMachine, the same 2048 lags x 3 hypotheses:
+
+| Implementation | A55-HW cycles | vs sync |
+|---|---|---|
+| sync `dsp_sync_pss_correlate` | 300 k | 1 |
+| `armral_cmplx_vecdot_i16_32bit` per lag and hypothesis | 1.61 M | 5.4x |
+| `armral_cmplx_vecdot_f32` | 1.84 M | 6.1x |
+| `armral_cmplx_vecdot_i16` (Q15) | 3.28 M | 11x |
+| `armral_corr_coeff_i16` | 3.35 M | 11x |
+
+**Rules these kernels depend on that are not measured yet** (requested in
+issue #11): SDOT latency (assumed 4; hidden anyway, an accumulator is
+touched every 12 SDOTs in the PSS kernel and every 4 in the DVB one), SDOT
+by-element issue (assumed one per cycle, first slot, like other q-form
+ops), EXT and TRN/ZIP latency (2), LDR D latency 4, LDR X 3, INS from a
+GPR 2 (and that INS issues in the second slot behind SDOT), `ldp q` /
+`stp q` cost for the stack scratch (taken as two LDR Q / STR Q), and that
+SCVTF / FMLA are ordinary q-form ops.
+
 ## Kernel selection
 
 See docs/api.md: per-call `sched_getcpu()` + per-CPU MIDR class table

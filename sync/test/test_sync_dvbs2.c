@@ -245,10 +245,37 @@ static void test_pll(void)
     }
 }
 
+/* the A55 (generated) and A78 (intrinsics) correlators: identical metrics */
+static void test_variants(void)
+{
+    long n = 9000;
+    float *x = malloc(sizeof(float) * 2 * n), *m[3];
+    for (long i = 0; i < 2 * n; i++) x[i] = (float)rnd_gauss();
+    long pos[2] = {1234, 5678};
+    make_frames(x, n, pos, 2);
+    rot(x, n, 0.03, 0.4, 0.5);
+    enum dsp_sync_impl im[3] = {DSP_SYNC_IMPL_GENERIC, DSP_SYNC_IMPL_A78, DSP_SYNC_IMPL_A55};
+    struct dsp_sync_dvbs2_sof b[3][2];
+    for (int k = 0; k < 3; k++) {
+        m[k] = malloc(sizeof(float) * n);
+        dsp_sync_set_impl(im[k]);
+        dsp_sync_dvbs2_frame_sync(x, n, m[k], b[k], 2);
+    }
+    dsp_sync_set_impl(DSP_SYNC_IMPL_AUTO);
+    double e = 0;
+    for (long i = 0; i < n - 89; i++) e = fmax(e, fabs(m[0][i] - m[1][i]));
+    CHECK(e < 1e-5, "frame sync generic vs NEON %g", e);
+    CHECK(!memcmp(m[1], m[2], sizeof(float) * (n - 89)), "frame sync A55 vs A78 variant not bit-identical");
+    CHECK(b[2][0].pos == b[1][0].pos && b[2][1].pos == b[1][1].pos, "frame sync peaks differ");
+    for (int k = 0; k < 3; k++) free(m[k]);
+    free(x);
+}
+
 int main(int argc, char **argv)
 {
     int trials = argc > 1 ? atoi(argv[1]) : 100;
     rnd_seed(2024);
+    test_variants();
     test_plsc(trials * 4);
     test_frame_sync(trials / 2 > 10 ? trials / 2 : 10);
     test_pilots(20);

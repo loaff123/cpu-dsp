@@ -32,7 +32,7 @@ add_library(dsp_sync_core OBJECT
   src/cfo.c src/prach.c src/dvbs2.c src/meas.c)
 if(_aarch64 AND NOT CMAKE_C_FLAGS MATCHES "DSP_SYNC_NO_SIMD|NR5G_NO_SIMD")
   enable_language(ASM)
-  target_sources(dsp_sync_core PRIVATE src/pss_a55.S)
+  target_sources(dsp_sync_core PRIVATE src/pss_a55.S src/dvbs2_a55.S)
 endif()
 target_include_directories(dsp_sync_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                            PRIVATE src)
