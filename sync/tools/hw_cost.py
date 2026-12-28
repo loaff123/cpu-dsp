@@ -39,6 +39,8 @@ def parse(lines, unaligned=None):
         parts = ln.split(None, 1)
         mn = parts[0]
         ops = parts[1] if len(parts) > 1 else ''
+        if mn == 'mov' and re.match(r'v\d+\.[bhsd]\[\d+\], [wx]', ops):
+            mn = 'ins'      # objdump prints INS from a GPR as MOV
         rs = [norm(k, n) for k, n in regs(ops.replace('xzr', '').replace('wzr', ''))]
         o = a55sched.Op(mn, ln, [], [])
         src, dst = [], []

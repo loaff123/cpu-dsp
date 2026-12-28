@@ -28,6 +28,9 @@ accumulator is touched every 12 SDOTs, so any latency up to 12 is hidden).
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hw_sched  # noqa: E402
+
 ACC = lambda h, eo, ri: 4 * h + 2 * eo + ri          # v0..v11
 XE = lambda q: 12 + q                                # v12..v15
 XO = lambda q: 16 + q                                # v16..v19
@@ -153,50 +156,74 @@ def body():
 
 
 def prologue_loads():
-    """group 0 x loads and replica set A, before the first body"""
-    L = []
+    """group 0 x loads and replica set A of a lag block"""
+    L, k = [], 0
     for q in range(4):
         for eo in (0, 1):
             s_, o = xload(q, eo)
-            v = XE(q) if eo == 0 else XO(q)
-            L.append(f"ldr\td{v}, [{XP[s_]}, #{o}]")
-            L.append(f"ldr\tx10, [{XP[s_]}, #{o + 8}]")
-            L.append(f"ins\tv{v}.d[1], x10")
+            v, t = XE(q) if eo == 0 else XO(q), TMP[k % len(TMP)]
+            L += [f"ldr\td{v}, [{XP[s_]}, #{o}]", f"ldr\t{t}, [{XP[s_]}, #{o + 8}]", f"ins\tv{v}.d[1], {t}"]
+            k += 1
     for h in range(3):
         for ri in range(2):
-            v = REP(0, h, ri)
-            L.append(f"ldr\td{v}, [{RP[h]}, #{16 * ri}]")
-            L.append(f"ldr\tx10, [{RP[h]}, #{16 * ri + 8}]")
-            L.append(f"ins\tv{v}.d[1], x10")
+            v, t = REP(0, h, ri), TMP[k % len(TMP)]
+            L += [f"ldr\td{v}, [{RP[h]}, #{16 * ri}]", f"ldr\t{t}, [{RP[h]}, #{16 * ri + 8}]",
+                  f"ins\tv{v}.d[1], {t}"]
+            k += 1
     return L
 
 
-def seg_epilogue():
-    """Running metrics in the stack scratch (de-zipped: me[h], mo[h] at
-    sp + 32 h, sp + 32 h + 16); same operation order as the intrinsics
-    kernel: m = fma(fma(m, er, er), ei, ei). w3 != first segment flag in
-    x16: 0 on the first segment of a lag block."""
-    L = []
-    for a in range(12):
-        L.append(f"scvtf\tv{a}.4s, v{a}.4s")
-    # temps: replica set B (free between bodies)
+def pointer_setup():
+    return ["mov\tx20, x8", "add\tx21, x8, x1", "add\tx22, x21, x1", "add\tx23, x22, x1",
+            "mov\tx24, x2", "add\tx25, x2, x3, lsl #5", "add\tx26, x25, x3, lsl #5"]
+
+
+def acc_metrics():
+    """m = fma(fma(m, er, er), ei, ei) per hypothesis and parity, m from the
+    stack scratch (de-zipped: me[h], mo[h] at sp + 32 h, + 16)"""
+    L = [f"scvtf\tv{a}.4s, v{a}.4s" for a in range(12)]
     for h in range(3):
-        te, to = REP(1, h, 0), REP(1, h, 1)
-        L.append(f"ldp\tq{te}, q{to}, [sp, #{32 * h}]")
-    for h in range(3):
-        te, to = REP(1, h, 0), REP(1, h, 1)
-        L.append(f"fmla\tv{te}.4s, v{ACC(h, 0, 0)}.4s, v{ACC(h, 0, 0)}.4s")
-        L.append(f"fmla\tv{to}.4s, v{ACC(h, 1, 0)}.4s, v{ACC(h, 1, 0)}.4s")
-    for h in range(3):
-        te, to = REP(1, h, 0), REP(1, h, 1)
-        L.append(f"fmla\tv{te}.4s, v{ACC(h, 0, 1)}.4s, v{ACC(h, 0, 1)}.4s")
-        L.append(f"fmla\tv{to}.4s, v{ACC(h, 1, 1)}.4s, v{ACC(h, 1, 1)}.4s")
-    for h in range(3):
-        te, to = REP(1, h, 0), REP(1, h, 1)
-        L.append(f"stp\tq{te}, q{to}, [sp, #{32 * h}]")
-    for a in range(12):
-        L.append(f"movi\tv{a}.4s, #0")
+        L.append(f"ldp\tq{REP(1, h, 0)}, q{REP(1, h, 1)}, [sp, #{32 * h}]")
+    for ri in (0, 1):
+        for h in range(3):
+            L.append(f"fmla\tv{REP(1, h, 0)}.4s, v{ACC(h, 0, ri)}.4s, v{ACC(h, 0, ri)}.4s")
+            L.append(f"fmla\tv{REP(1, h, 1)}.4s, v{ACC(h, 1, ri)}.4s, v{ACC(h, 1, ri)}.4s")
     return L
+
+
+def zero_accs():
+    return [f"movi\tv{a}.4s, #0" for a in range(12)]
+
+
+def zero_scratch():
+    return ["movi\tv29.4s, #0", "stp\tq29, q29, [sp]", "stp\tq29, q29, [sp, #32]", "stp\tq29, q29, [sp, #64]"]
+
+
+def mid_epilogue():
+    """between segments of a lag block: metrics back to the scratch"""
+    L = acc_metrics()
+    for h in range(3):
+        L.append(f"stp\tq{REP(1, h, 0)}, q{REP(1, h, 1)}, [sp, #{32 * h}]")
+    return L + zero_accs()
+
+
+def final_block():
+    """last segment: metrics, zip, store lags n..n+7; then the next lag
+    block's pointer setup and group-0 loads, scheduled together so the loads
+    pair behind the ASIMD work"""
+    L = acc_metrics()
+    rows = ['x6', 'x27', 'x28']
+    for h in range(3):
+        te, to = REP(1, h, 0), REP(1, h, 1)
+        L.append(f"zip1\tv{ACC(h, 0, 0)}.4s, v{te}.4s, v{to}.4s")
+        L.append(f"zip2\tv{ACC(h, 0, 1)}.4s, v{te}.4s, v{to}.4s")
+    for h in range(3):
+        L.append(f"stp\tq{ACC(h, 0, 0)}, q{ACC(h, 0, 1)}, [{rows[h]}], #32")
+    L += zero_accs() + zero_scratch()
+    L.append("add\tx8, x8, #16")
+    L += pointer_setup() + prologue_loads()
+    L.append("subs\tx5, x5, #8")
+    return hw_sched.schedule(L) + ["b.gt\t3b"]
 
 
 def gen():
@@ -227,45 +254,23 @@ def gen():
     e("\tadd\tx27, x6, x7")                 # out row 1
     e("\tadd\tx28, x27, x7")                # out row 2
     e("\tmov\tx8, x0")                      # copy 0 at lag block start
-    e("3:")                                 # lag-block loop
-    e("\tmov\tx20, x8")
-    e("\tadd\tx21, x8, x1")
-    e("\tadd\tx22, x21, x1")
-    e("\tadd\tx23, x22, x1")
-    e("\tmov\tx24, x2")
-    e("\tadd\tx25, x2, x3, lsl #5")
-    e("\tadd\tx26, x25, x3, lsl #5")
-    for l in prologue_loads():
+    for l in hw_sched.schedule(pointer_setup() + prologue_loads() + zero_accs() + zero_scratch()):
         e("\t" + l)
-    for a in range(12):
-        e(f"\tmovi\tv{a}.4s, #0")
-    e("\tmovi\tv26.4s, #0")                 # zero the metric scratch
-    e("\tstp\tq26, q26, [sp]")
-    e("\tstp\tq26, q26, [sp, #32]")
-    e("\tstp\tq26, q26, [sp, #64]")
+    e("3:")                                 # lag-block loop: group-0 data loaded
     e("\tmov\tw16, w4")                     # segments
     e("2:")
     e("\tmov\tw17, w19")
     e("1:")
     for l in body():
         e("\t" + l)
-    for l in seg_epilogue():
-        e("\t" + l)
     e("\tsubs\tw16, w16, #1")
-    e("\tb.ne\t2b")
-    # store lags n..n+7 = zip(me, mo)
-    rows = ['x6', 'x27', 'x28']
-    for h in range(3):
-        e(f"\tldp\tq{REP(1, h, 0)}, q{REP(1, h, 1)}, [sp, #{32 * h}]")
-    for h in range(3):
-        te, to = REP(1, h, 0), REP(1, h, 1)
-        e(f"\tzip1\tv{ACC(h, 0, 0)}.4s, v{te}.4s, v{to}.4s")
-        e(f"\tzip2\tv{ACC(h, 0, 1)}.4s, v{te}.4s, v{to}.4s")
-    for h in range(3):
-        e(f"\tstp\tq{ACC(h, 0, 0)}, q{ACC(h, 0, 1)}, [{rows[h]}], #32")
-    e("\tadd\tx8, x8, #16")                 # next 8 lags: 16 bytes in every copy
-    e("\tsubs\tx5, x5, #8")
-    e("\tb.gt\t3b")
+    e("\tb.eq\t4f")
+    for l in hw_sched.schedule(mid_epilogue()):
+        e("\t" + l)
+    e("\tb\t2b")
+    e("4:")
+    for l in final_block():
+        e("\t" + l)
     e("\tadd\tsp, sp, #96")
     e("\tldp\td14, d15, [sp, #128]")
     e("\tldp\td12, d13, [sp, #112]")

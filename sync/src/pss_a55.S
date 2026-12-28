@@ -22,56 +22,57 @@ sync_pss_corr_s8_a55:
 	add	x27, x6, x7
 	add	x28, x27, x7
 	mov	x8, x0
-3:
-	mov	x20, x8
 	add	x21, x8, x1
-	add	x22, x21, x1
-	add	x23, x22, x1
-	mov	x24, x2
 	add	x25, x2, x3, lsl #5
-	add	x26, x25, x3, lsl #5
+	mov	x20, x8
 	ldr	d12, [x20, #0]
-	ldr	x10, [x20, #8]
-	ins	v12.d[1], x10
+	add	x22, x21, x1
 	ldr	d16, [x21, #0]
-	ldr	x10, [x21, #8]
-	ins	v16.d[1], x10
-	ldr	d13, [x22, #0]
-	ldr	x10, [x22, #8]
-	ins	v13.d[1], x10
-	ldr	d17, [x23, #0]
-	ldr	x10, [x23, #8]
-	ins	v17.d[1], x10
 	ldr	d14, [x20, #8]
-	ldr	x10, [x20, #16]
-	ins	v14.d[1], x10
+	add	x26, x25, x3, lsl #5
 	ldr	d18, [x21, #8]
-	ldr	x10, [x21, #16]
-	ins	v18.d[1], x10
+	add	x23, x22, x1
+	ldr	d13, [x22, #0]
 	ldr	d15, [x22, #8]
-	ldr	x10, [x22, #16]
-	ins	v15.d[1], x10
+	ldr	x10, [x20, #8]
+	ldr	d17, [x23, #0]
+	ldr	x11, [x21, #8]
+	ldr	x12, [x22, #8]
+	ins	v12.d[1], x10
+	ldr	x13, [x23, #8]
+	ldr	x14, [x20, #16]
+	ins	v16.d[1], x11
+	ldr	x15, [x21, #16]
+	ins	v13.d[1], x12
+	ldr	x9, [x22, #16]
+	ins	v17.d[1], x13
+	mov	x24, x2
+	ins	v14.d[1], x14
+	ins	v18.d[1], x15
 	ldr	d19, [x23, #8]
-	ldr	x10, [x23, #16]
-	ins	v19.d[1], x10
+	ins	v15.d[1], x9
 	ldr	d20, [x24, #0]
-	ldr	x10, [x24, #8]
-	ins	v20.d[1], x10
 	ldr	d21, [x24, #16]
-	ldr	x10, [x24, #24]
-	ins	v21.d[1], x10
 	ldr	d22, [x25, #0]
-	ldr	x10, [x25, #8]
-	ins	v22.d[1], x10
 	ldr	d23, [x25, #16]
-	ldr	x10, [x25, #24]
-	ins	v23.d[1], x10
 	ldr	d24, [x26, #0]
-	ldr	x10, [x26, #8]
-	ins	v24.d[1], x10
 	ldr	d25, [x26, #16]
-	ldr	x10, [x26, #24]
-	ins	v25.d[1], x10
+	ldr	x10, [x23, #16]
+	ldr	x11, [x24, #8]
+	ldr	x12, [x24, #24]
+	ldr	x13, [x25, #8]
+	ins	v19.d[1], x10
+	ldr	x14, [x25, #24]
+	ins	v20.d[1], x11
+	ldr	x15, [x26, #8]
+	ins	v21.d[1], x12
+	ldr	x9, [x26, #24]
+	ins	v22.d[1], x13
+	movi	v29.4s, #0
+	ins	v23.d[1], x14
+	ins	v24.d[1], x15
+	stp	q29, q29, [sp]
+	ins	v25.d[1], x9
 	movi	v0.4s, #0
 	movi	v1.4s, #0
 	movi	v2.4s, #0
@@ -84,10 +85,9 @@ sync_pss_corr_s8_a55:
 	movi	v9.4s, #0
 	movi	v10.4s, #0
 	movi	v11.4s, #0
-	movi	v26.4s, #0
-	stp	q26, q26, [sp]
-	stp	q26, q26, [sp, #32]
-	stp	q26, q26, [sp, #64]
+	stp	q29, q29, [sp, #32]
+	stp	q29, q29, [sp, #64]
+3:
 	mov	w16, w4
 2:
 	mov	w17, w19
@@ -281,23 +281,25 @@ sync_pss_corr_s8_a55:
 	sdot	v11.4s, v19.16b, v31.4b[3]
 	subs	w17, w17, #2
 	b.ne	1b
-	scvtf	v0.4s, v0.4s
-	scvtf	v1.4s, v1.4s
-	scvtf	v2.4s, v2.4s
-	scvtf	v3.4s, v3.4s
-	scvtf	v4.4s, v4.4s
-	scvtf	v5.4s, v5.4s
-	scvtf	v6.4s, v6.4s
-	scvtf	v7.4s, v7.4s
-	scvtf	v8.4s, v8.4s
-	scvtf	v9.4s, v9.4s
-	scvtf	v10.4s, v10.4s
-	scvtf	v11.4s, v11.4s
+	subs	w16, w16, #1
+	b.eq	4f
 	ldp	q26, q27, [sp, #0]
+	scvtf	v0.4s, v0.4s
+	scvtf	v2.4s, v2.4s
 	ldp	q28, q29, [sp, #32]
 	ldp	q30, q31, [sp, #64]
+	scvtf	v4.4s, v4.4s
+	scvtf	v6.4s, v6.4s
+	scvtf	v8.4s, v8.4s
+	scvtf	v10.4s, v10.4s
+	scvtf	v1.4s, v1.4s
+	scvtf	v3.4s, v3.4s
 	fmla	v26.4s, v0.4s, v0.4s
 	fmla	v27.4s, v2.4s, v2.4s
+	scvtf	v5.4s, v5.4s
+	scvtf	v7.4s, v7.4s
+	scvtf	v9.4s, v9.4s
+	scvtf	v11.4s, v11.4s
 	fmla	v28.4s, v4.4s, v4.4s
 	fmla	v29.4s, v6.4s, v6.4s
 	fmla	v30.4s, v8.4s, v8.4s
@@ -310,7 +312,6 @@ sync_pss_corr_s8_a55:
 	fmla	v31.4s, v11.4s, v11.4s
 	stp	q26, q27, [sp, #0]
 	stp	q28, q29, [sp, #32]
-	stp	q30, q31, [sp, #64]
 	movi	v0.4s, #0
 	movi	v1.4s, #0
 	movi	v2.4s, #0
@@ -323,11 +324,43 @@ sync_pss_corr_s8_a55:
 	movi	v9.4s, #0
 	movi	v10.4s, #0
 	movi	v11.4s, #0
-	subs	w16, w16, #1
-	b.ne	2b
+	stp	q30, q31, [sp, #64]
+	b	2b
+4:
 	ldp	q26, q27, [sp, #0]
+	add	x8, x8, #16
+	add	x25, x2, x3, lsl #5
+	subs	x5, x5, #8
+	scvtf	v0.4s, v0.4s
+	scvtf	v2.4s, v2.4s
+	add	x21, x8, x1
 	ldp	q28, q29, [sp, #32]
+	add	x26, x25, x3, lsl #5
+	scvtf	v4.4s, v4.4s
+	add	x22, x21, x1
+	scvtf	v6.4s, v6.4s
 	ldp	q30, q31, [sp, #64]
+	add	x23, x22, x1
+	scvtf	v8.4s, v8.4s
+	scvtf	v10.4s, v10.4s
+	scvtf	v1.4s, v1.4s
+	scvtf	v3.4s, v3.4s
+	fmla	v26.4s, v0.4s, v0.4s
+	fmla	v27.4s, v2.4s, v2.4s
+	scvtf	v5.4s, v5.4s
+	scvtf	v7.4s, v7.4s
+	fmla	v28.4s, v4.4s, v4.4s
+	fmla	v29.4s, v6.4s, v6.4s
+	scvtf	v9.4s, v9.4s
+	scvtf	v11.4s, v11.4s
+	fmla	v30.4s, v8.4s, v8.4s
+	fmla	v31.4s, v10.4s, v10.4s
+	fmla	v26.4s, v1.4s, v1.4s
+	fmla	v27.4s, v3.4s, v3.4s
+	fmla	v28.4s, v5.4s, v5.4s
+	fmla	v29.4s, v7.4s, v7.4s
+	fmla	v30.4s, v9.4s, v9.4s
+	fmla	v31.4s, v11.4s, v11.4s
 	zip1	v0.4s, v26.4s, v27.4s
 	zip2	v1.4s, v26.4s, v27.4s
 	zip1	v4.4s, v28.4s, v29.4s
@@ -336,9 +369,67 @@ sync_pss_corr_s8_a55:
 	zip2	v9.4s, v30.4s, v31.4s
 	stp	q0, q1, [x6], #32
 	stp	q4, q5, [x27], #32
+	movi	v29.4s, #0
 	stp	q8, q9, [x28], #32
-	add	x8, x8, #16
-	subs	x5, x5, #8
+	stp	q29, q29, [sp]
+	stp	q29, q29, [sp, #32]
+	stp	q29, q29, [sp, #64]
+	ldr	d16, [x21, #0]
+	mov	x20, x8
+	ldr	d13, [x22, #0]
+	ldr	d12, [x20, #0]
+	ldr	d17, [x23, #0]
+	ldr	d14, [x20, #8]
+	ldr	d18, [x21, #8]
+	ldr	d15, [x22, #8]
+	ldr	x10, [x20, #8]
+	ldr	x11, [x21, #8]
+	ldr	x12, [x22, #8]
+	ldr	x13, [x23, #8]
+	ins	v12.d[1], x10
+	ldr	x14, [x20, #16]
+	ins	v16.d[1], x11
+	ldr	x15, [x21, #16]
+	ins	v13.d[1], x12
+	ldr	x9, [x22, #16]
+	ins	v17.d[1], x13
+	mov	x24, x2
+	ins	v14.d[1], x14
+	ins	v18.d[1], x15
+	ldr	d19, [x23, #8]
+	ins	v15.d[1], x9
+	ldr	d20, [x24, #0]
+	ldr	d21, [x24, #16]
+	ldr	d22, [x25, #0]
+	ldr	d23, [x25, #16]
+	ldr	d24, [x26, #0]
+	ldr	d25, [x26, #16]
+	ldr	x10, [x23, #16]
+	ldr	x11, [x24, #8]
+	ldr	x12, [x24, #24]
+	ldr	x13, [x25, #8]
+	ins	v19.d[1], x10
+	ldr	x14, [x25, #24]
+	ins	v20.d[1], x11
+	ldr	x15, [x26, #8]
+	ins	v21.d[1], x12
+	ldr	x9, [x26, #24]
+	ins	v22.d[1], x13
+	movi	v0.4s, #0
+	ins	v23.d[1], x14
+	movi	v1.4s, #0
+	ins	v24.d[1], x15
+	movi	v2.4s, #0
+	ins	v25.d[1], x9
+	movi	v3.4s, #0
+	movi	v4.4s, #0
+	movi	v5.4s, #0
+	movi	v6.4s, #0
+	movi	v7.4s, #0
+	movi	v8.4s, #0
+	movi	v9.4s, #0
+	movi	v10.4s, #0
+	movi	v11.4s, #0
 	b.gt	3b
 	add	sp, sp, #96
 	ldp	d14, d15, [sp, #128]

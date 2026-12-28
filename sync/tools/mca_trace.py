@@ -12,13 +12,20 @@ cross-check). Hot loops are single blocks, so their cost is exactly
 llvm-mca's loop throughput; cold code is estimated in isolation (no
 inter-block overlap, which makes the estimate slightly pessimistic for the
 out-of-order A78). Caches and branch prediction are not modelled.
+The A55-HW column costs every block with the issue rules measured on
+silicon (tools/a55sched.py HwMachine via hw_cost.py), assuming aligned
+accesses (the trace has no addresses: unaligned loads cost more).
 
   tools/mca_trace.py [--top N] binary args...
 """
 import collections
+import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hw_cost  # noqa: E402
 
 BR = re.compile(r'^(b|bl|br|blr|ret|cbz|cbnz|tbz|tbnz|b\..*)$')
 
@@ -121,6 +128,8 @@ def main():
     cache = {}
     cpus = ['cortex-a55', 'cortex-a78', 'neoverse-n1']
     tot = dict((c, 0.0) for c in cpus)
+    tot['hw'] = 0.0
+    hwc = {}
     ninsn = 0
     rows = []
     for pc, n in counts.items():
@@ -132,12 +141,20 @@ def main():
         tot['cortex-a55'] += n * c55
         tot['cortex-a78'] += n * c78
         tot['neoverse-n1'] += n * cn1
-        rows.append((n * c55, n * c78, n, len(b), owner.get(pc, '?'), pc))
-    print('instructions %d  A55 cycles %.0f  A78 cycles %.0f  N1 cycles %.0f' %
-          (ninsn, tot['cortex-a55'], tot['cortex-a78'], tot['neoverse-n1']))
+        kb = tuple(b)
+        if kb not in hwc:
+            try:
+                hwc[kb] = hw_cost.cost([l.strip() for l in b], 20)
+            except Exception:
+                hwc[kb] = c55
+        tot['hw'] += n * hwc[kb]
+        rows.append((n * hwc[kb], n * c55, n * c78, n, len(b), owner.get(pc, '?'), pc))
+    print('instructions %d  A55 cycles %.0f  A78 cycles %.0f  N1 cycles %.0f  A55-HW cycles %.0f' %
+          (ninsn, tot['cortex-a55'], tot['cortex-a78'], tot['neoverse-n1'], tot['hw']))
     rows.sort(key=lambda r: -(r[0] if r[0] == r[0] else 0))
     for r in rows[:top]:
-        print('  %-28s %#x  x%-8d %3d insn  A55 %10.0f  A78 %10.0f' % (r[4], r[5], r[2], r[3], r[0], r[1]))
+        print('  %-28s %#x  x%-8d %3d insn  A55-HW %10.0f  A55 %10.0f  A78 %10.0f' %
+              (r[5], r[6], r[3], r[4], r[0], r[1], r[2]))
 
 
 if __name__ == '__main__':
