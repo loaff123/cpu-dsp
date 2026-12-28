@@ -87,6 +87,13 @@ PK(group)(const float *const *x, float *const *y, const dsp_cf32_t *w, size_t n,
     }
 }
 
+#ifdef PRECODE_ASM
+/* precode_a55_asm.S (tools/gen_precode_a55.py, scheduled with HwMachine):
+ * 4 ports, n2 steps of 2 REs, the same arithmetic as PK(group). */
+typedef void pc4_fn(const float *const *x, float *const *y, const float *w, long n2);
+pc4_fn ofdm_pc4_l1_a55, ofdm_pc4_l2_a55, ofdm_pc4_l3_a55, ofdm_pc4_l4_a55;
+#endif
+
 /* n multiple of 4 */
 static inline __attribute__((always_inline)) void
 PK(block)(const float *const *x, float *const *y, unsigned P, const dsp_cf32_t *w,
@@ -95,6 +102,10 @@ PK(block)(const float *const *x, float *const *y, unsigned P, const dsp_cf32_t *
     const unsigned S = (L + 1) & ~1u;           /* padded row stride */
     const unsigned U = L <= 2 ? 2 : 1;
     unsigned p = 0;
+#ifdef PRECODE_ASM
+    pc4_fn *f4 = L == 1 ? ofdm_pc4_l1_a55 : L == 2 ? ofdm_pc4_l2_a55 : L == 3 ? ofdm_pc4_l3_a55 : ofdm_pc4_l4_a55;
+    for (; p + 4 <= P; p += 4) f4(x, y + p, (const float *)(w + p * S), (long)(n / 2));
+#endif
     for (; p + 4 <= P; p += 4) PK(group)(x, y + p, w + p * S, n, L, 4, U);
     switch (P - p) {
     case 3: PK(group)(x, y + p, w + p * S, n, L, 3, U); break;
