@@ -13,6 +13,7 @@
  * code is the model, the NEON kernels are bit-identical.
  */
 #include <math.h>
+#include <stdlib.h>
 #include "modem_internal.h"
 
 #ifdef DSP_MODEM_NEON
@@ -20,8 +21,6 @@
 #endif
 
 static inline int16_t sat16(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
-static inline int16_t qsub(int16_t a, int16_t b) { return sat16((int32_t)a - b); }
-static inline int16_t qabs(int16_t a) { return a == -32768 ? 32767 : (int16_t)(a < 0 ? -a : a); }
 static inline int16_t qrdmulh(int16_t a, int16_t b) { return sat16((int32_t)(((int64_t)2 * a * b + 32768) >> 16)); }
 static inline int16_t qshl(int16_t a, int e) { return sat16((int32_t)a * (1 << e)); }
 
@@ -50,9 +49,9 @@ void dsp_qam_approx_sym16(int m, const int16_t *C, const dsp_cs16_t *x, struct q
 {
     int16_t z[2] = {x->re, x->im};
     for (int pl = 0; pl < m; pl++) {
-        if (pl)
+        if (pl)     /* |z| - C, exact: SABA / SABD + SUB, modulo 2^16 */
             for (int c = 0; c < 2; c++)
-                z[c] = qsub(qabs(z[c]), C[pl]);
+                z[c] = (int16_t)(uint16_t)((uint32_t)abs(z[c]) - (uint32_t)C[pl]);
         int16_t M = pl ? (int16_t)-sc.M : sc.M;
         for (int c = 0; c < 2; c++) {
             size_t idx = k * 2 * m + 2 * pl + c;
@@ -137,7 +136,7 @@ approx_neon16(const int16_t *C, const dsp_cs16_t *restrict x, size_t n, struct q
             _Pragma("GCC unroll 2")
             for (int h = 0; h < 2; h++) {
                 if (pl)
-                    z[h] = vqsubq_s16(vqabsq_s16(z[h]), vdupq_n_s16(C[pl]));
+                    z[h] = vabaq_s16(vdupq_n_s16((int16_t)-C[pl]), z[h], vdupq_n_s16(0));
                 int16x8_t Mh = pl ? vnegq_s16(M2[h]) : M2[h];
                 int16x8_t g = z[h];
                 if (o16) {

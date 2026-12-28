@@ -488,7 +488,7 @@ dsp_qam_a55_x4:	// U = 1, 83.0 cycles per iteration (10.38 per symbol, A55 measu
 	.globl	dsp_qam_a55_a2
 	.hidden	dsp_qam_a55_a2
 	.type	dsp_qam_a55_a2, %function
-dsp_qam_a55_a2:	// U = 4, 69.0 cycles per iteration (2.16 per symbol, A55 measured issue rules)
+dsp_qam_a55_a2:	// U = 4, 68.0 cycles per iteration (2.12 per symbol, A55 measured issue rules)
 	sub	sp, sp, #64
 	stp	d8, d9, [sp, #0]
 	stp	d10, d11, [sp, #16]
@@ -497,93 +497,94 @@ dsp_qam_a55_a2:	// U = 4, 69.0 cycles per iteration (2.16 per symbol, A55 measur
 	ldr	q0, [x3, #0]	// M
 	ldr	q1, [x3, #16]	// MN
 	ldr	q2, [x3, #32]	// C1
-	ldr	q3, [x3, #48]	// N127
+	ldr	q3, [x3, #48]	// ZERO
+	ldr	q4, [x3, #64]	// N127
 1:
 	ldr	x4, [x0, #8]
+	ldr	d5, [x0, #0]
+	ldr	d6, [x0, #32]
+	ldr	d8, [x0, #96]
+	ins	v5.d[1], x4
 	ldr	x5, [x0, #40]
-	ldr	d4, [x0, #0]
-	ldr	d5, [x0, #32]
-	ldr	x6, [x0, #72]
-	ins	v4.d[1], x4
-	ldr	d6, [x0, #64]
-	ldr	x8, [x0, #24]
-	sqrdmulh	v22.8h, v4.8h, v0.8h
 	ldr	x7, [x0, #104]
-	ldr	d7, [x0, #96]
-	ins	v5.d[1], x5
-	sqabs	v9.8h, v4.8h
-	ldr	d14, [x0, #112]
-	sqabs	v11.8h, v5.8h
-	ldr	d8, [x0, #16]
+	sabd	v10.8h, v5.8h, v3.8h
+	ldr	d13, [x0, #80]
 	ldr	x9, [x0, #56]
-	ins	v6.d[1], x6
-	sqrdmulh	v4.8h, v5.8h, v0.8h
-	ldr	d10, [x0, #48]
-	sqabs	v13.8h, v6.8h
-	ins	v8.d[1], x8
-	sqsub	v16.8h, v9.8h, v2.8h
-	ins	v7.d[1], x7
-	sqsub	v18.8h, v11.8h, v2.8h
-	ldr	d12, [x0, #80]
-	sqabs	v17.8h, v8.8h
+	ins	v6.d[1], x5
+	ins	v8.d[1], x7
+	ldr	x6, [x0, #72]
+	sub	v16.8h, v10.8h, v2.8h
+	ldr	d11, [x0, #48]
+	sqrdmulh	v10.8h, v6.8h, v0.8h
+	ldr	d7, [x0, #64]
+	sabd	v12.8h, v6.8h, v3.8h
+	sqrdmulh	v20.8h, v5.8h, v0.8h
+	ldr	x8, [x0, #24]
+	sabd	v17.8h, v8.8h, v3.8h
+	ins	v7.d[1], x6
+	sqrdmulh	v21.8h, v16.8h, v1.8h
+	ldr	d9, [x0, #16]
+	sub	v19.8h, v12.8h, v2.8h
+	sqrdmulh	v6.8h, v7.8h, v0.8h
+	ins	v11.d[1], x9
+	sabd	v14.8h, v7.8h, v3.8h
+	ins	v9.d[1], x8
+	sqrdmulh	v7.8h, v8.8h, v0.8h
 	ldr	x10, [x0, #88]
-	sqabs	v15.8h, v7.8h
-	sqsub	v20.8h, v13.8h, v2.8h
-	sqrdmulh	v23.8h, v16.8h, v1.8h
-	ins	v10.d[1], x9
-	sqsub	v13.8h, v17.8h, v2.8h
+	sub	v16.8h, v17.8h, v2.8h
+	sub	v23.8h, v14.8h, v2.8h
+	sabd	v18.8h, v9.8h, v3.8h
+	sabd	v22.8h, v11.8h, v3.8h
+	sqrdmulh	v12.8h, v19.8h, v1.8h
+	sub	v14.8h, v18.8h, v2.8h
+	sub	v18.8h, v22.8h, v2.8h
+	sqrdmulh	v8.8h, v14.8h, v1.8h
+	ins	v13.d[1], x10
+	sqrdmulh	v19.8h, v23.8h, v1.8h
+	ldr	d15, [x0, #112]
+	sabd	v5.8h, v13.8h, v3.8h
 	ldr	x11, [x0, #120]
-	sqsub	v9.8h, v15.8h, v2.8h
-	ins	v12.d[1], x10
-	sqrdmulh	v16.8h, v18.8h, v1.8h
-	sqabs	v21.8h, v12.8h
-	ins	v14.d[1], x11
-	sqabs	v19.8h, v10.8h
-	sqabs	v11.8h, v14.8h
-	sqrdmulh	v17.8h, v6.8h, v0.8h
-	sqsub	v18.8h, v21.8h, v2.8h
-	sqrdmulh	v6.8h, v9.8h, v1.8h
-	sqrdmulh	v5.8h, v20.8h, v1.8h
-	sqrdmulh	v20.8h, v8.8h, v0.8h
-	sqsub	v8.8h, v11.8h, v2.8h
-	sqsub	v15.8h, v19.8h, v2.8h
-	sqrdmulh	v19.8h, v7.8h, v0.8h
-	sqxtn	v9.8b, v23.8h
-	sqxtn	v7.8b, v22.8h
-	sqxtn	v11.8b, v16.8h
-	sqxtn	v23.8b, v4.8h
-	sqxtn	v16.8b, v5.8h
-	sqrdmulh	v21.8h, v13.8h, v1.8h
-	sqxtn	v5.8b, v6.8h
+	sqrdmulh	v22.8h, v9.8h, v0.8h
+	sqxtn	v9.8b, v21.8h
+	sqrdmulh	v23.8h, v16.8h, v1.8h
+	sqxtn	v16.8b, v20.8h
+	ins	v15.d[1], x11
+	sqrdmulh	v20.8h, v11.8h, v0.8h
+	sqxtn	v11.8b, v12.8h
+	sabd	v17.8h, v15.8h, v3.8h
+	sub	v14.8h, v5.8h, v2.8h
+	sqrdmulh	v21.8h, v18.8h, v1.8h
+	sqxtn	v5.8b, v10.8h
+	sqrdmulh	v12.8h, v14.8h, v1.8h
+	sqxtn2	v16.16b, v22.8h
+	sqrdmulh	v10.8h, v13.8h, v0.8h
+	sqxtn2	v9.16b, v8.8h
+	sqxtn2	v5.16b, v20.8h
+	sqrdmulh	v14.8h, v15.8h, v0.8h
+	sub	v18.8h, v17.8h, v2.8h
+	sqxtn	v17.8b, v6.8h
+	sqxtn	v13.8b, v19.8h
+	smax	v24.16b, v16.16b, v4.16b
+	sqrdmulh	v6.8h, v18.8h, v1.8h
+	smax	v26.16b, v5.16b, v4.16b
+	sqxtn2	v17.16b, v10.8h
+	sqxtn	v15.8b, v23.8h
+	sqxtn	v19.8b, v7.8h
+	sqxtn2	v11.16b, v21.8h
+	smax	v25.16b, v9.16b, v4.16b
 	add	x0, x0, #128
-	sqrdmulh	v13.8h, v10.8h, v0.8h
-	sqrdmulh	v10.8h, v12.8h, v0.8h
-	sqrdmulh	v22.8h, v15.8h, v1.8h
-	sqxtn2	v7.16b, v20.8h
-	sqxtn	v4.8b, v17.8h
-	sqrdmulh	v15.8h, v18.8h, v1.8h
-	sqrdmulh	v18.8h, v8.8h, v1.8h
-	sqxtn	v17.8b, v19.8h
-	sqxtn2	v11.16b, v22.8h
-	sqxtn2	v4.16b, v10.8h
-	sqxtn2	v23.16b, v13.8h
-	sqxtn2	v16.16b, v15.8h
-	sqxtn2	v9.16b, v21.8h
-	sqrdmulh	v12.8h, v14.8h, v0.8h
-	sqxtn2	v5.16b, v18.8h
-	smax	v24.16b, v7.16b, v3.16b
-	smax	v27.16b, v11.16b, v3.16b
-	smax	v25.16b, v9.16b, v3.16b
-	sqxtn2	v17.16b, v12.8h
+	sqxtn2	v15.16b, v6.8h
+	sqxtn2	v13.16b, v12.8h
+	sqxtn2	v19.16b, v14.8h
+	smax	v28.16b, v17.16b, v4.16b
+	smax	v27.16b, v11.16b, v4.16b
 	st2	{v24.8h, v25.8h}, [x1], #32
-	smax	v29.16b, v16.16b, v3.16b
-	smax	v26.16b, v23.16b, v3.16b
-	smax	v28.16b, v4.16b, v3.16b
-	subs	x2, x2, #1
+	smax	v29.16b, v13.16b, v4.16b
+	smax	v30.16b, v19.16b, v4.16b
 	st2	{v26.8h, v27.8h}, [x1], #32
-	smax	v31.16b, v5.16b, v3.16b
-	smax	v30.16b, v17.16b, v3.16b
+	smax	v31.16b, v15.16b, v4.16b
 	st2	{v28.8h, v29.8h}, [x1], #32
+	subs	x2, x2, #1
 	st2	{v30.8h, v31.8h}, [x1], #32
 	b.ne	1b
 	ldp	d8, d9, [sp, #0]
@@ -608,68 +609,69 @@ dsp_qam_a55_a3:	// U = 2, 55.0 cycles per iteration (3.44 per symbol, A55 measur
 	ldr	q1, [x3, #16]	// MN
 	ldr	q2, [x3, #32]	// C1
 	ldr	q3, [x3, #48]	// C2
-	ldr	q4, [x3, #64]	// N127
+	ldr	q4, [x3, #64]	// ZERO
+	ldr	q5, [x3, #80]	// N127
 1:
-	ldr	x4, [x0, #8]
-	ldr	d5, [x0, #0]
-	ldr	d6, [x0, #32]
-	ldr	x5, [x0, #40]
 	ldr	x6, [x0, #24]
-	ins	v5.d[1], x4
-	ldr	d7, [x0, #16]
-	sqabs	v9.8h, v5.8h
-	ins	v6.d[1], x5
+	ldr	d8, [x0, #16]
+	ldr	x4, [x0, #8]
+	ldr	d6, [x0, #0]
+	ldr	x5, [x0, #40]
 	ldr	x7, [x0, #56]
-	sqabs	v10.8h, v6.8h
-	ins	v7.d[1], x6
-	sqrdmulh	v11.8h, v5.8h, v0.8h
-	sqsub	v12.8h, v9.8h, v2.8h
-	sqabs	v13.8h, v7.8h
-	sqrdmulh	v9.8h, v6.8h, v0.8h
-	sqsub	v14.8h, v10.8h, v2.8h
-	ldr	d8, [x0, #48]
-	sqabs	v16.8h, v12.8h
-	sqsub	v17.8h, v13.8h, v2.8h
-	sqabs	v18.8h, v14.8h
-	subs	x2, x2, #1
-	sqrdmulh	v10.8h, v14.8h, v1.8h
-	ins	v8.d[1], x7
-	sqsub	v20.8h, v16.8h, v3.8h
-	sqabs	v15.8h, v8.8h
-	sqsub	v22.8h, v18.8h, v3.8h
-	sqrdmulh	v25.8h, v20.8h, v1.8h
-	sqrdmulh	v14.8h, v8.8h, v0.8h
-	sqabs	v21.8h, v17.8h
+	ins	v8.d[1], x6
+	ins	v6.d[1], x4
+	ldr	d7, [x0, #32]
+	sabd	v14.8h, v8.8h, v4.8h
+	sabd	v10.8h, v6.8h, v4.8h
+	sqrdmulh	v12.8h, v6.8h, v0.8h
+	ins	v7.d[1], x5
+	sub	v19.8h, v14.8h, v2.8h
+	sub	v13.8h, v10.8h, v2.8h
+	sabd	v11.8h, v7.8h, v4.8h
+	ldr	d9, [x0, #48]
+	sabd	v16.8h, v13.8h, v4.8h
 	add	x0, x0, #64
-	sqrdmulh	v24.8h, v12.8h, v1.8h
-	sqrdmulh	v16.8h, v7.8h, v0.8h
-	sqrdmulh	v18.8h, v17.8h, v1.8h
-	sqxtn	v7.8b, v9.8h
-	sqxtn	v6.8b, v25.8h
-	sqsub	v19.8h, v15.8h, v2.8h
-	sqxtn	v20.8b, v11.8h
-	sqxtn	v17.8b, v10.8h
-	sqabs	v23.8h, v19.8h
-	sqsub	v5.8h, v21.8h, v3.8h
-	sqrdmulh	v13.8h, v22.8h, v1.8h
-	sqxtn2	v20.16b, v16.8h
-	sqxtn	v21.8b, v24.8h
-	sqrdmulh	v12.8h, v5.8h, v1.8h
-	sqsub	v15.8h, v23.8h, v3.8h
-	sqrdmulh	v22.8h, v19.8h, v1.8h
-	sqxtn	v5.8b, v13.8h
-	sqxtn2	v6.16b, v12.8h
-	sqxtn2	v21.16b, v18.8h
-	sqxtn2	v17.16b, v22.8h
-	sqrdmulh	v23.8h, v15.8h, v1.8h
-	sqxtn2	v7.16b, v14.8h
-	smax	v26.16b, v20.16b, v4.16b
-	smax	v28.16b, v6.16b, v4.16b
-	sqxtn2	v5.16b, v23.8h
-	smax	v29.16b, v7.16b, v4.16b
-	smax	v30.16b, v17.16b, v4.16b
-	smax	v27.16b, v21.16b, v4.16b
-	smax	v31.16b, v5.16b, v4.16b
+	sabd	v22.8h, v19.8h, v4.8h
+	sub	v15.8h, v11.8h, v2.8h
+	ins	v9.d[1], x7
+	sub	v20.8h, v16.8h, v3.8h
+	sabd	v18.8h, v15.8h, v4.8h
+	subs	x2, x2, #1
+	sqrdmulh	v25.8h, v20.8h, v1.8h
+	sabd	v17.8h, v9.8h, v4.8h
+	sqrdmulh	v24.8h, v13.8h, v1.8h
+	sub	v23.8h, v18.8h, v3.8h
+	sqrdmulh	v11.8h, v15.8h, v1.8h
+	sqrdmulh	v10.8h, v7.8h, v0.8h
+	sqrdmulh	v18.8h, v8.8h, v0.8h
+	sqrdmulh	v14.8h, v23.8h, v1.8h
+	sub	v16.8h, v22.8h, v3.8h
+	sub	v21.8h, v17.8h, v2.8h
+	sqrdmulh	v22.8h, v9.8h, v0.8h
+	sqxtn	v15.8b, v24.8h
+	sabd	v6.8h, v21.8h, v4.8h
+	sqxtn	v7.8b, v12.8h
+	sqxtn	v12.8b, v14.8h
+	sub	v17.8h, v6.8h, v3.8h
+	sqxtn	v23.8b, v25.8h
+	sqrdmulh	v13.8h, v19.8h, v1.8h
+	sqrdmulh	v8.8h, v17.8h, v1.8h
+	sqrdmulh	v6.8h, v21.8h, v1.8h
+	sqxtn2	v7.16b, v18.8h
+	sqrdmulh	v20.8h, v16.8h, v1.8h
+	sqxtn	v16.8b, v11.8h
+	sqxtn2	v12.16b, v8.8h
+	sqxtn	v19.8b, v10.8h
+	sqxtn2	v15.16b, v13.8h
+	sqxtn2	v23.16b, v20.8h
+	sqxtn2	v16.16b, v6.8h
+	sqxtn2	v19.16b, v22.8h
+	smax	v26.16b, v7.16b, v5.16b
+	smax	v27.16b, v15.16b, v5.16b
+	smax	v28.16b, v23.16b, v5.16b
+	smax	v30.16b, v16.16b, v5.16b
+	smax	v31.16b, v12.16b, v5.16b
+	smax	v29.16b, v19.16b, v5.16b
 	st3	{v26.8h, v27.8h, v28.8h}, [x1], #48
 	st3	{v29.8h, v30.8h, v31.8h}, [x1], #48
 	b.ne	1b
@@ -685,7 +687,7 @@ dsp_qam_a55_a3:	// U = 2, 55.0 cycles per iteration (3.44 per symbol, A55 measur
 	.globl	dsp_qam_a55_a4
 	.hidden	dsp_qam_a55_a4
 	.type	dsp_qam_a55_a4, %function
-dsp_qam_a55_a4:	// U = 1, 41.0 cycles per iteration (5.12 per symbol, A55 measured issue rules)
+dsp_qam_a55_a4:	// U = 2, 80.0 cycles per iteration (5.00 per symbol, A55 measured issue rules)
 	sub	sp, sp, #64
 	stp	d8, d9, [sp, #0]
 	stp	d10, d11, [sp, #16]
@@ -696,44 +698,80 @@ dsp_qam_a55_a4:	// U = 1, 41.0 cycles per iteration (5.12 per symbol, A55 measur
 	ldr	q2, [x3, #32]	// C1
 	ldr	q3, [x3, #48]	// C2
 	ldr	q4, [x3, #64]	// C3
-	ldr	q5, [x3, #80]	// N127
+	ldr	q5, [x3, #80]	// ZERO
+	ldr	q6, [x3, #96]	// N127
 1:
-	ldr	q6, [x0, #0]
-	ldr	q7, [x0, #16]
-	sqabs	v8.8h, v6.8h
-	sqabs	v9.8h, v7.8h
-	sqrdmulh	v10.8h, v6.8h, v0.8h
-	sqsub	v12.8h, v8.8h, v2.8h
-	sqsub	v13.8h, v9.8h, v2.8h
-	sqabs	v15.8h, v12.8h
+	ldr	q7, [x0, #0]
+	ldr	q12, [x0, #48]
+	sabd	v9.8h, v7.8h, v5.8h
+	sabd	v17.8h, v12.8h, v5.8h
+	ldr	q8, [x0, #32]
+	sub	v13.8h, v9.8h, v2.8h
+	sabd	v11.8h, v8.8h, v5.8h
+	sub	v21.8h, v17.8h, v2.8h
+	ldr	q10, [x0, #16]
+	sub	v15.8h, v11.8h, v2.8h
+	sabd	v16.8h, v13.8h, v5.8h
+	sabd	v14.8h, v10.8h, v5.8h
+	sabd	v18.8h, v15.8h, v5.8h
+	add	x0, x0, #64
+	sub	v20.8h, v16.8h, v3.8h
+	sabd	v11.8h, v21.8h, v5.8h
+	sub	v19.8h, v14.8h, v2.8h
+	sub	v23.8h, v18.8h, v3.8h
+	sabd	v22.8h, v19.8h, v5.8h
+	sabd	v9.8h, v20.8h, v5.8h
+	sub	v18.8h, v11.8h, v3.8h
+	sub	v16.8h, v22.8h, v3.8h
+	sub	v17.8h, v9.8h, v4.8h
+	sabd	v14.8h, v23.8h, v5.8h
 	sqrdmulh	v11.8h, v7.8h, v0.8h
+	sqrdmulh	v7.8h, v20.8h, v1.8h
+	sabd	v20.8h, v18.8h, v5.8h
+	sabd	v22.8h, v16.8h, v5.8h
+	sub	v9.8h, v14.8h, v4.8h
+	sqrdmulh	v14.8h, v13.8h, v1.8h
+	sqrdmulh	v13.8h, v17.8h, v1.8h
+	sqrdmulh	v17.8h, v8.8h, v0.8h
+	sqrdmulh	v8.8h, v15.8h, v1.8h
+	sqrdmulh	v15.8h, v23.8h, v1.8h
+	sqrdmulh	v23.8h, v9.8h, v1.8h
+	sub	v9.8h, v22.8h, v4.8h
+	sub	v22.8h, v20.8h, v4.8h
+	sqrdmulh	v20.8h, v10.8h, v0.8h
+	sqrdmulh	v10.8h, v19.8h, v1.8h
+	sqrdmulh	v19.8h, v16.8h, v1.8h
+	sqrdmulh	v16.8h, v9.8h, v1.8h
+	sqxtn	v9.8b, v11.8h
+	sqxtn	v11.8b, v14.8h
+	sqxtn	v14.8b, v7.8h
+	sqxtn	v7.8b, v13.8h
+	sqrdmulh	v13.8h, v12.8h, v0.8h
+	sqrdmulh	v12.8h, v21.8h, v1.8h
+	sqrdmulh	v21.8h, v18.8h, v1.8h
+	sqxtn2	v7.16b, v16.8h
+	sqrdmulh	v18.8h, v22.8h, v1.8h
+	sqxtn	v22.8b, v17.8h
+	sqxtn2	v9.16b, v20.8h
+	sqxtn	v17.8b, v8.8h
+	sqxtn2	v14.16b, v19.8h
+	sqxtn2	v22.16b, v13.8h
+	sqxtn	v8.8b, v15.8h
+	smax	v28.16b, v22.16b, v6.16b
+	sqxtn2	v11.16b, v10.8h
+	smax	v24.16b, v9.16b, v6.16b
+	smax	v27.16b, v7.16b, v6.16b
+	sqxtn2	v8.16b, v21.8h
+	smax	v25.16b, v11.16b, v6.16b
+	sqxtn	v15.8b, v23.8h
+	sqxtn2	v17.16b, v12.8h
+	smax	v26.16b, v14.16b, v6.16b
+	sqxtn2	v15.16b, v18.8h
+	smax	v30.16b, v8.16b, v6.16b
+	smax	v29.16b, v17.16b, v6.16b
+	smax	v31.16b, v15.16b, v6.16b
 	subs	x2, x2, #1
-	sqabs	v16.8h, v13.8h
-	sqrdmulh	v17.8h, v12.8h, v1.8h
-	sqsub	v19.8h, v15.8h, v3.8h
-	sqxtn	v14.8b, v10.8h
-	sqsub	v20.8h, v16.8h, v3.8h
-	sqrdmulh	v18.8h, v13.8h, v1.8h
-	sqabs	v22.8h, v19.8h
-	add	x0, x0, #32
-	sqrdmulh	v24.8h, v19.8h, v1.8h
-	sqabs	v23.8h, v20.8h
-	sqxtn	v21.8b, v17.8h
-	sqsub	v26.8h, v22.8h, v4.8h
-	sqxtn2	v14.16b, v11.8h
-	sqsub	v27.8h, v23.8h, v4.8h
-	sqrdmulh	v7.8h, v26.8h, v1.8h
-	sqxtn	v6.8b, v24.8h
-	sqrdmulh	v25.8h, v20.8h, v1.8h
-	sqrdmulh	v8.8h, v27.8h, v1.8h
-	sqxtn	v9.8b, v7.8h
-	sqxtn2	v21.16b, v18.8h
-	sqxtn2	v6.16b, v25.8h
-	smax	v28.16b, v14.16b, v5.16b
-	sqxtn2	v9.16b, v8.8h
-	smax	v29.16b, v21.16b, v5.16b
-	smax	v30.16b, v6.16b, v5.16b
-	smax	v31.16b, v9.16b, v5.16b
+	st4	{v24.8h, v25.8h, v26.8h, v27.8h}, [x1], #64
 	st4	{v28.8h, v29.8h, v30.8h, v31.8h}, [x1], #64
 	b.ne	1b
 	ldp	d8, d9, [sp, #0]
@@ -749,7 +787,7 @@ dsp_qam_a55_a4:	// U = 1, 41.0 cycles per iteration (5.12 per symbol, A55 measur
 	.globl	dsp_qam_a55_u
 	.hidden	dsp_qam_a55_u
 dsp_qam_a55_u:	// blocks of 8 symbols per iteration: x1..x4, a2..a4
-	.byte	4, 4, 2, 1, 4, 2, 1
+	.byte	4, 4, 2, 1, 4, 2, 2
 #endif
 #if defined(__linux__) && defined(__ELF__)
 	.section	.note.GNU-stack,"",%progbits

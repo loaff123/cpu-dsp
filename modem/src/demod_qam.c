@@ -520,6 +520,8 @@ static int qam_a55_consts(int m, int exact, struct qscale sc, const int16_t *cap
             if (p->T[pl] >= 3)
                 VEC(p->W[pl]);
     }
+    if (!exact)
+        VEC(0);
     VEC(0x8181);   /* -127 in every byte */
 #undef VEC
     return n;

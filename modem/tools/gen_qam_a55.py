@@ -32,7 +32,7 @@ a55sched.HW = True
 SEARCH = int(os.environ.get('GEN_SEARCH', '400'))
 
 LAT = {'sqdmulh': 4, 'sqrdmulh': 4, 'mls': 4, 'mla': 4, 'sshr': 2, 'cmlt': 2, 'cmgt': 2, 'bsl': 4,
-       'sqxtn': 4, 'sqxtn2': 4, 'smax': 2, 'smin': 2, 'sqabs': 4, 'sqsub': 3, 'sqadd': 3, 'sub': 2}
+       'sqxtn': 4, 'sqxtn2': 4, 'smax': 2, 'smin': 2, 'sqabs': 4, 'sqsub': 3, 'sqadd': 3, 'sub': 2, 'sabd': 3}
 
 
 def qam_d(m):
@@ -60,6 +60,8 @@ def consts(m, exact):
         c += ['C2P', 'C2N']
     if exact:
         c += ['TT%d' % k for k in range(m) if T[k] >= 3] + ['WW%d' % k for k in range(m) if T[k] >= 3]
+    if not exact:
+        c.append('ZERO')
     c.append('N127')
     return c
 
@@ -105,11 +107,11 @@ def build(m, U, exact, split):
                 t = T[pl] if exact else 0
                 last = pl + 1 == m
                 if not exact:
-                    if pl:
+                    if pl:      # |z| - C modulo 2^16 (the C model's SABA)
                         a = new()
-                        vop(b, 'sqabs', 'sqabs\t{d0}.8h, {s0}.8h', a, [z])
+                        vop(b, 'sabd', 'sabd\t{d0}.8h, {s0}.8h, {s1}.8h', a, [z, 'ZERO'])
                         z = new()
-                        vop(b, 'sqsub', 'sqsub\t{d0}.8h, {s0}.8h, {s1}.8h', z, [a, 'C%d' % pl])
+                        vop(b, 'sub', 'sub\t{d0}.8h, {s0}.8h, {s1}.8h', z, [a, 'C%d' % pl])
                     o = new()
                     vop(b, 'sqrdmulh', 'sqrdmulh\t{d0}.8h, {s0}.8h, {s1}.8h', o, [z, 'MN' if pl else 'M'])
                     outs[pl][h] = o
