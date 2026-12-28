@@ -176,7 +176,8 @@ static void run(const struct combo *cb, struct h_res *r, int n0, int n1, int two
     double fl = 2e-6;
     if (cb->c == ARMRAL_FFT_COMPUTE_F16 || cb->i == ARMRAL_FFT_IO_C_F16 || cb->o == ARMRAL_FFT_IO_R_F16) fl = 3e-3;
     if (cb->o == ARMRAL_FFT_IO_C_S16 || cb->o == ARMRAL_FFT_IO_R_Q0_15 || cb->o == ARMRAL_FFT_IO_R_UQ0_16) fl = 1e-3;
-    if (cb->o == ARMRAL_FFT_IO_R_Q0_7 || cb->o == ARMRAL_FFT_IO_R_UQ0_8) fl = 0.2;   /* 8-bit output quantisation */
+    if (cb->o == ARMRAL_FFT_IO_R_Q0_7) fl = 0.2;   /* 8-bit output quantisation */
+    if (cb->o == ARMRAL_FFT_IO_R_UQ0_8) fl = 0.3;  /* unsigned 8 bit: half the levels for the offset signal */
     double before = r->worst;
     h_numeric(r, d1, d2, dx, no, fl);
     if (ref_f16)
