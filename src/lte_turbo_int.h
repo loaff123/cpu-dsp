@@ -19,5 +19,6 @@ void lte_rowperm_32(void *dst, const void *src, const uint8_t *idx, int bytes);
  * at most 8 windows. 0 = fastest available. */
 #define LTE_MODE_REF 1
 #define LTE_MODE_W8 2
+#define LTE_MODE_FULLALPHA 4   /* AArch64: store every step's alpha (no segments) */
 extern int lte_turbo_mode;
 #endif

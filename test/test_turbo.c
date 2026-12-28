@@ -70,7 +70,7 @@ int main(void)
 
     /* Noisy: SIMD (widest and 8 lanes) == scalar reference. */
     int nex = 0;
-    static const int Ks[] = {40, 104, 256, 512, 1024, 2048, 3072, 6144};
+    static const int Ks[] = {40, 104, 256, 512, 1024, 1088, 2048, 3072, 4160, 6144};
     for (unsigned ki = 0; ki < sizeof Ks / sizeof Ks[0]; ki++)
         for (int rep = 0; rep < 3; rep++) {
             int K = Ks[ki];

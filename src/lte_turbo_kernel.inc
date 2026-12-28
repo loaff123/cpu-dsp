@@ -30,6 +30,54 @@ static void TN(siso)(const TT *L, const TT *La, const TT *B, int M, TT *ainit, T
         a[s] = t_ld(la);
         b[s] = t_ld(lb);
     }
+#ifdef T_ASM_FW
+    /* Segmented (AArch64): the forward pass keeps only the state metrics at
+     * every TSEG-th step; the backward pass recomputes each segment's
+     * alpha from its checkpoint into a small buffer (8 KB, L1-resident)
+     * just before it consumes it. The arithmetic is the same op for op, so
+     * results are identical; the working set drops from 16 K bytes of
+     * alpha (int16; 8 K for int8) to 8 KB plus 128 bytes per segment. The
+     * int16 kernels normalize every 8 steps counted from step 0 (forward)
+     * and from step M (backward), so segments must start on multiples of
+     * 8 and M must be one. */
+    enum { TSEG = 64 };
+    if (!(lte_turbo_mode & LTE_MODE_FULLALPHA) && M >= 2 * TSEG && (TNORM == 1 || M % 8 == 0)) {
+        const int nseg = (M + TSEG - 1) / TSEG;
+        TT (*ck)[8][TW] = (TT (*)[8][TW])alpha;               /* checkpoints */
+        TT *scr = alpha + (size_t)nseg * 8 * TW;              /* (TSEG + 1) x 8 x TW */
+        TT st[8][TW], bt[8][TW];
+        for (int s = 0; s < 8; s++) {
+            t_st(st[s], a[s]);
+            t_st(bt[s], b[s]);
+        }
+        for (int g = 0; g < nseg; g++) {
+            const int j0 = g * TSEG, n = M - j0 < TSEG ? M - j0 : TSEG;
+            memcpy(ck[g], st, sizeof st);
+            T_ASM_FW(L + j0 * TW, La + j0 * TW, B + j0 * TW, n, st, scr + 8 * TW);
+        }
+        TT ae[8][TW], bs[8][TW];
+        for (int s = 0; s < 8; s++)                           /* alpha at step M */
+            t_st(ae[s], t_qsub(t_ld(st[s]), t_ld(st[0])));
+        static const TT k[3][TW] = {{[0 ... TW - 1] = T_MINV}, {[0 ... TW - 1] = -T_LE},
+                                    {[0 ... TW - 1] = T_LE}};
+        for (int g = nseg - 1; g >= 0; g--) {
+            const int j0 = g * TSEG, n = M - j0 < TSEG ? M - j0 : TSEG;
+            TT tmp[8][TW];
+            memcpy(tmp, ck[g], sizeof tmp);
+            memcpy(scr, ck[g], sizeof tmp);
+            T_ASM_FW(L + j0 * TW, La + j0 * TW, B + j0 * TW, n, tmp, scr + 8 * TW);
+            T_ASM_BW(L + j0 * TW, La + j0 * TW, B + j0 * TW, n, bt, scr, Le + j0 * TW, k);
+        }
+        for (int s = 0; s < 8; s++)
+            t_st(bs[s], t_qsub(t_ld(bt[s]), t_ld(bt[0])));
+        for (int w = 1; w < TW; w++)
+            for (int s = 0; s < 8; s++) {
+                ainit[w * 8 + s] = ae[s][w - 1];
+                binit[(w - 1) * 8 + s] = bs[s][w];
+            }
+        return;
+    }
+#endif
     /* Forward. */
     for (int s = 0; s < 8; s++)
         t_st(alpha + s * TW, a[s]);
