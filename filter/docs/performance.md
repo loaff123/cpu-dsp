@@ -121,6 +121,98 @@ These loops are short and not software pipelined; on the A55 their stores
 load -> convert -> store chains dominate. They are cheap next to the
 filters but are the next candidates for A55 scheduling.
 
+## Under the A55 issue rules measured on silicon (issue #9)
+
+A contributor measured a Cortex-A55 (i.MX 95) and found llvm-mca's A55
+model wrong where these kernels care: LDR Q blocks ASIMD issue for two
+cycles, STR Q does not pair, there is no in-order write-back stall. The
+repository's `tools/a55sched.py` `HwMachine` encodes the measured rules;
+`tools/filt_mca.py` now also reports `a55-hw`, the traced instruction
+stream run through HwMachine (via `sort/tools/hw_a55.py`; latencies from
+llvm-mca's A55 table where a55sched has none; every access assumed
+naturally aligned). The tables above are llvm-mca; the ones below compare
+origin/main (before) with this branch (after), cycles per output (FIR: per
+output and tap; fronthaul: per PRB; conversions: per sample).
+
+| Kernel | a55-hw before | a55-hw after | llvm-mca A55 before / after |
+|---|---|---|---|
+| FIR cf32 16 taps (A55 variant) | 1.448 | 1.100 | 0.917 / 1.116 |
+| FIR cf32 32 taps | 1.283 | 0.859 | 0.754 / 0.905 |
+| FIR cf32 64 taps | 1.201 | 0.739 | 0.672 / 0.799 |
+| ÷2 (half-band) | 39.5 | 30.2 | 25.2 / 29.2 |
+| ÷4 | 75.1 | 68.9 | 50.0 / 55.9 |
+| ÷8 | 152.9 | 145.4 | 105.6 / 110.7 |
+| ×2 | 17.8 | 13.3 | 11.3 / 13.5 |
+| 3/32 | 263.5 | 253.5 | 177.7 / 184.5 |
+| RRC RX 0.20, 4 sps (113 taps) | 131.0 | 78.3 | 71.7 / 84.6 |
+| RRC RX 0.05, 4 sps (289 taps) | 325.0 | 185.6 | 173.2 / 203.9 |
+| BFP compress 14 bit | 54.2 | 45.3 | 55.0 / 43.1 |
+| mu-law compress 14 bit | 99.5 | 75.3 | 101.0 / 77.6 |
+| mu-law decompress 8 / 9 / 14 bit | 67.1 / 76.4 / 102.3 | 61.1 / 71.1 / 98.0 | 65.7 / 77.9 / 103.3 -> 63.7 / 78.7 / 100.4 |
+| cs16 -> cf32 (Q15 / any scale) | 3.84 / 5.90 | 2.34 / 2.91 | 3.85 / 5.42 -> 1.85 / 2.18 |
+| cf32 -> cs16 | 6.37 | 3.12 | 6.14 / 2.20 |
+| DC removal cf32 | 8.60 | 4.10 | 7.14 / 3.52 |
+| IQ correction cf32 | 9.87 | 3.56 | 8.31 / 2.69 |
+
+The FIR core (FIR filters, half-band stages, RRC RX) is the one kernel
+where the measured A55 rules and the A78 disagree: the A55 variant's
+generated assembly (`tools/gen_fir_a55.py`, now scheduled with HwMachine)
+splits every 16-byte load into LDR D + LDR X + INS and runs 8 taps over 22
+windows per pass; the A78 variant keeps the compiled intrinsics with LDR Q.
+Same kernels under the other model:
+
+| FIR cf32, 32 taps | a55-hw | llvm-mca A55 | A78 model | N1 model |
+|---|---|---|---|---|
+| A55 variant (split loads, generated) | 0.859 | 0.905 | 0.726 | 0.451 |
+| A78 variant (LDR Q, intrinsics) | 1.264 | 0.751 | 0.530 | 0.279 |
+
+Against ArmRAL (bench/armral_filt, same data, a55-hw):
+
+| | ArmRAL | this library |
+|---|---|---|
+| FIR cf32 complex taps, 32 (per output and tap) | 3.23 | 2.18 |
+| decimate by 2 (48-tap FIR vs 47-tap half-band, per output) | 136.6 | 30.5 |
+| BFP compress 8 / 9 / 12 / 14 bit | 42.0 / 62.3 / 49.6 / 53.7 | 33.8 / 56.8 / 51.4 / 51.6 |
+| BFP decompress 8 / 9 / 12 / 14 bit | 28.1 / 42.4 / 33.8 / 56.4 | 29.4 / 38.3 / 41.7 / 52.7 |
+| mu-law compress 8 / 9 / 14 bit | 84.4 / 108.8 / 112.8 | 68.2 / 88.4 / 83.8 |
+| mu-law decompress 8 / 9 / 14 bit | 77.2 / 90.7 / 93.4 | 73.1 / 83.1 / 109.1 |
+
+(These harness figures include the harness's dispatch in the traced
+region, about 5-7 cycles per PRB on both sides.) Under the measured rules
+ArmRAL is ahead for BFP decompression at 8 bits (4%) and 12 bits (19%),
+BFP compression at 12 bits (4%) and mu-law decompression at 14 bits (14%);
+the llvm-mca table above had this library ahead on all of these at the
+A55. The compressed bytes stay identical to ArmRAL's.
+
+Tried and rejected under the measured rules:
+
+- Split loads (LDR D + LDR X + INS) in the conversion, correction and
+  fronthaul loops: GCC fuses the halves back into LDR Q unless the upper
+  half goes through an opaque GPR load, and with that the loops got slower
+  (cs16 -> cf32 2.34 -> 2.59, cf32 -> cs16 3.06 -> 3.75, BFP 9-bit compress
+  49.3 -> 51.0); only the generated FIR core splits its loads.
+- The polyphase kernel as M stream FIRs (split x into x[kM + r], one
+  by-element FIR per stream, chained through the accumulators): 3/4 went
+  from 56.6 to 79.9 a55-hw cycles per output (34.1 -> 59.8 llvm-mca); the
+  7-tap sub-filters spend more on calls and accumulator round trips than
+  the dot-product form spends on its loads. The polyphase (rational and
+  RRC TX/RX_DECIM) kernels remain the largest gap between the models
+  (3/4: 56.6 a55-hw against 34.1 llvm-mca), from their 9 LDR Q per 8 FMLA.
+
+Rules these numbers depend on that issue #9 did not measure (requested in
+issue #11): the issue and pairing of FMLA (vector and by element) next to
+LDR D / LDR X / INS; INS-from-GPR latency (2 assumed) and LDR D / LDR X
+load-to-use latency (4 / 3 assumed); LDR Q load-to-use latency; TBL with 1
+and 3 table registers (counted as one ASIMD op); CLS, SMINV/UMAXV and
+DUP-from-element latency (the BFP/mu-law exponent chain); SXTL, XTN/SQXTN,
+SCVTF (also with #fbits) and FCVTNS; SSHL/USHL/URSHL by vector and SLI,
+USHR on .2d lanes; integer MLA (q-form); BSL, CMHI/CMHS; ZIP1/ZIP2 .2d,
+REV64, REV16; SMLAL by element (cs16 FIR); ST1 of one byte lane; and STR Q
+and LDR Q at odd byte addresses (compressed PRBs are 1 + 3w bytes, so most
+of their loads and stores are unaligned; the trace estimate assumes
+aligned accesses, so the fronthaul a55-hw figures, ArmRAL's included, are
+optimistic by the unaligned penalties).
+
 ## What was built, tried and rejected
 
 - **FIR core.** By-element FMLA, 16 outputs in 8 accumulators, tap-major
@@ -167,7 +259,7 @@ filters but are the next candidates for A55 scheduling.
   unpacking with a TBL window and per-lane USHL (90 -> 28); mu-law segment
   selection by compare masks feeding one URSHL and one MLA instead of three
   shifts and two selects (8-bit 84 -> 58).
-- **Kernel variants.** The A55/A78 selection (per object, from MIDR_EL1 at
-  init, overridable) is in place, but no kernel tried was faster on one
-  core model and slower on the other by more than a few percent, so both
-  variants run the same code (docs/api.md).
+- **Kernel variants.** The A55/A78 selection is per object, from MIDR_EL1
+  at init and overridable. Under llvm-mca's rules no kernel differed; under
+  the measured A55 rules the FIR core does (section above), and the A55
+  variant now runs the split-load generated assembly (docs/api.md).
