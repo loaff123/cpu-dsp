@@ -77,6 +77,25 @@ void dsp_apsk_llr_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, f
 void dsp_apsk_llr_cf32(const struct dsp_mod *m, const dsp_cf32_t *x, size_t n, float n0,
                        const float *sinr, void *llr, int out16);
 
+#ifdef DSP_MODEM_NEON
+#define DSP_MODEM_A55ASM 1
+/* src/qam_a55.S (tools/gen_qam_a55.py): cs16 -> int8, block scale with
+ * exponent 0; x = exact max-log, a = approximate. nit iterations of
+ * dsp_qam_a55_u[] blocks of 8 symbols; k: constants (qam_a55_consts). */
+void dsp_qam_a55_x1(const dsp_cs16_t *x, int8_t *llr, size_t nit, const int16_t *k);
+void dsp_qam_a55_x2(const dsp_cs16_t *x, int8_t *llr, size_t nit, const int16_t *k);
+void dsp_qam_a55_x3(const dsp_cs16_t *x, int8_t *llr, size_t nit, const int16_t *k);
+void dsp_qam_a55_x4(const dsp_cs16_t *x, int8_t *llr, size_t nit, const int16_t *k);
+void dsp_qam_a55_a2(const dsp_cs16_t *x, int8_t *llr, size_t nit, const int16_t *k);
+void dsp_qam_a55_a3(const dsp_cs16_t *x, int8_t *llr, size_t nit, const int16_t *k);
+void dsp_qam_a55_a4(const dsp_cs16_t *x, int8_t *llr, size_t nit, const int16_t *k);
+extern const uint8_t dsp_qam_a55_u[7];
+/* Runs the A55 kernel on as many whole iterations as fit; returns the
+ * number of symbols done (0 if none applies). */
+size_t dsp_qam_a55(int m, int exact, const dsp_cs16_t *x, size_t n, struct qscale sc, const int16_t *capprox,
+                   int8_t *llr);
+#endif
+
 /* Kernel loop over blocks of 8 symbols, U blocks per iteration in one
  * basic block so the scheduler can interleave independent blocks (the
  * in-order Cortex-A55 needs that to hide latencies), then single blocks.

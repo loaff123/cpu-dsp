@@ -234,6 +234,14 @@ void dsp_qam_approx_cs16(const struct dsp_mod *md, const dsp_cs16_t *x, size_t n
     struct qscale sc = dsp_qscale(sinr ? 0 : fq / n0);
     size_t k = 0;
 #ifdef DSP_MODEM_NEON
+#ifdef DSP_MODEM_A55ASM
+    if (!sinr && !o16) {
+        size_t done = dsp_qam_a55(m, 0, x, n, sc, C, (int8_t *)llr);
+        x += done;
+        llr = (int8_t *)llr + done * md->bits;
+        n -= done;
+    }
+#endif
     if (sinr) {
         if (o16) { AP16(1, 1) } else { AP16(0, 1) }
     } else {

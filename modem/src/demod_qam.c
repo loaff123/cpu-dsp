@@ -487,6 +487,64 @@ qam_neonf(const struct qam_par *p, const dsp_cf32_t *restrict x, size_t n, float
     }
 #endif
 
+#ifdef DSP_MODEM_A55ASM
+/* Constant vectors in the order of gen_qam_a55.py's consts(). */
+static int qam_a55_consts(int m, int exact, struct qscale sc, const int16_t *capprox, int16_t (*k)[8])
+{
+    const struct qam_par *p = &dsp_qam_par[m];
+    int n = 0, any3 = 0, any1 = 0;
+    for (int pl = 0; pl < m; pl++) {
+        any3 |= p->T[pl] >= 3;
+        any1 |= p->T[pl] == 1;
+    }
+#define VEC(v) do { vst1q_s16(k[n], vdupq_n_s16((int16_t)(v))); n++; } while (0)
+    if (exact && any3) {
+        int16x8_t z = vdupq_n_s16(0);
+        z = vsetq_lane_s16(p->R, z, 0);
+        vst1q_s16(k[n], vsetq_lane_s16(p->D, z, 1));
+        n++;
+    }
+    VEC(sc.M);
+    VEC(-sc.M);
+    for (int pl = 1; pl < m; pl++)
+        VEC(exact ? p->C[pl] : capprox[pl]);
+    if (exact && any1) {
+        VEC(p->C2);
+        VEC(-p->C2);
+    }
+    if (exact) {
+        for (int pl = 0; pl < m; pl++)
+            if (p->T[pl] >= 3)
+                VEC(p->T[pl]);
+        for (int pl = 0; pl < m; pl++)
+            if (p->T[pl] >= 3)
+                VEC(p->W[pl]);
+    }
+    VEC(0x8181);   /* -127 in every byte */
+#undef VEC
+    return n;
+}
+
+size_t dsp_qam_a55(int m, int exact, const dsp_cs16_t *x, size_t n, struct qscale sc, const int16_t *capprox,
+                   int8_t *llr)
+{
+    static void (*const fx[5])(const dsp_cs16_t *, int8_t *, size_t, const int16_t *) = {
+        0, dsp_qam_a55_x1, dsp_qam_a55_x2, dsp_qam_a55_x3, dsp_qam_a55_x4};
+    static void (*const fa[5])(const dsp_cs16_t *, int8_t *, size_t, const int16_t *) = {
+        0, 0, dsp_qam_a55_a2, dsp_qam_a55_a3, dsp_qam_a55_a4};
+    if (sc.e || m > 4 || (!exact && m < 2))
+        return 0;
+    const int U = dsp_qam_a55_u[exact ? m - 1 : m + 2];
+    const size_t nit = n / (8 * (size_t)U);
+    if (!nit)
+        return 0;
+    int16_t k[16][8] __attribute__((aligned(16)));
+    qam_a55_consts(m, exact, sc, capprox, k);
+    (exact ? fx : fa)[m](x, llr, nit, &k[0][0]);
+    return nit * 8 * (size_t)U;
+}
+#endif
+
 /* ---------------------------------------------------------------- entry points */
 
 void dsp_qam_llr_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, float n0,
@@ -536,12 +594,22 @@ void dsp_qam_llr_cs16(const struct dsp_mod *m, const dsp_cs16_t *x, size_t n, fl
     const float fq = p.fd / (float)(512 >> p.sh);   /* G in Q(2+sh).(13-sh) */
     struct qscale sc = dsp_qscale(sinr ? 0 : fq / n0);
 #ifdef DSP_MODEM_NEON
+    size_t done = 0;
+#ifdef DSP_MODEM_A55ASM
+    if (!sinr && !o16) {   /* the A55-scheduled kernels */
+        done = dsp_qam_a55(m->m, 1, x, n, sc, NULL, (int8_t *)llr);
+        x += done;
+        llr = (int8_t *)llr + done * m->bits;
+        n -= done;
+    }
+#endif
     if (sinr) {
         if (o16) { QAM16_CASES(1, 1) } else { QAM16_CASES(0, 1) }
     } else {
         if (o16) { QAM16_CASES(1, 0) } else { QAM16_CASES(0, 0) }
     }
     k = n & ~(size_t)7;
+    (void)done;
 #endif
     for (; k < n; k++) {
         if (sinr)

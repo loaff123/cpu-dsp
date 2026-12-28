@@ -63,26 +63,39 @@ int main(int argc, char **argv)
                                                                                               : ARMRAL_MOD_256QAM;
     armral_cmplx_int16_t *ay = (armral_cmplx_int16_t *)y;
 #endif
+    static const char *ops[] = {"map_cf32", "map_cs16", "cf32_i8", "cf32_i16", "cs16_i8", "cs16_i8_approx", "cf32_i8_approx", "cs16_i16", "cs16_i8_sinr", "cf32_i8_sinr", "descr_cs16_i8", "hard_cs16"
+#ifdef WITH_ARMRAL
+        , "armral_mod", "armral_demod"
+#endif
+    };
+    int opi = -1;
+    for (int i = 0; i < (int)(sizeof ops / sizeof ops[0]); i++)
+        if (!strcmp(op, ops[i]))
+            opi = i;
+    if (opi < 0)
+        return 2;
     for (int rep = 0; rep < 2; rep++) {   /* warm up, then the traced call */
         if (rep)
             marker();
-        if (!strcmp(op, "map_cf32")) dsp_mod_map_packed_cf32(m, pk, n, x);
-        else if (!strcmp(op, "map_cs16")) dsp_mod_map_packed_cs16(m, pk, n, y);
-        else if (!strcmp(op, "cf32_i8")) dsp_demod_llr_cf32_i8(m, x, n, n0, NULL, l8);
-        else if (!strcmp(op, "cf32_i16")) dsp_demod_llr_cf32_i16(m, x, n, n0, NULL, l16);
-        else if (!strcmp(op, "cs16_i8")) dsp_demod_llr_cs16_i8(m, y, n, n0, NULL, l8);
-        else if (!strcmp(op, "cs16_i8_approx")) dsp_demod_llr_cs16_i8_approx(m, y, n, n0, NULL, l8);
-        else if (!strcmp(op, "cf32_i8_approx")) dsp_demod_llr_cf32_i8_approx(m, x, n, n0, NULL, l8);
-        else if (!strcmp(op, "cs16_i16")) dsp_demod_llr_cs16_i16(m, y, n, n0, NULL, l16);
-        else if (!strcmp(op, "cs16_i8_sinr")) dsp_demod_llr_cs16_i8(m, y, n, 0, sinr, l8);
-        else if (!strcmp(op, "cf32_i8_sinr")) dsp_demod_llr_cf32_i8(m, x, n, 0, sinr, l8);
-        else if (!strcmp(op, "descr_cs16_i8")) dsp_demod_llr_cs16_i8_descr(m, y, n, n0, NULL, c, l8);
-        else if (!strcmp(op, "hard_cs16")) dsp_demod_hard_cs16(m, y, n, hb);
+        switch (opi) {
+        case 0: dsp_mod_map_packed_cf32(m, pk, n, x); break;
+        case 1: dsp_mod_map_packed_cs16(m, pk, n, y); break;
+        case 2: dsp_demod_llr_cf32_i8(m, x, n, n0, NULL, l8); break;
+        case 3: dsp_demod_llr_cf32_i16(m, x, n, n0, NULL, l16); break;
+        case 4: dsp_demod_llr_cs16_i8(m, y, n, n0, NULL, l8); break;
+        case 5: dsp_demod_llr_cs16_i8_approx(m, y, n, n0, NULL, l8); break;
+        case 6: dsp_demod_llr_cf32_i8_approx(m, x, n, n0, NULL, l8); break;
+        case 7: dsp_demod_llr_cs16_i16(m, y, n, n0, NULL, l16); break;
+        case 8: dsp_demod_llr_cs16_i8(m, y, n, 0, sinr, l8); break;
+        case 9: dsp_demod_llr_cf32_i8(m, x, n, 0, sinr, l8); break;
+        case 10: dsp_demod_llr_cs16_i8_descr(m, y, n, n0, NULL, c, l8); break;
+        case 11: dsp_demod_hard_cs16(m, y, n, hb); break;
 #ifdef WITH_ARMRAL
-        else if (!strcmp(op, "armral_mod")) armral_modulation((uint32_t)(n * q), at, pk, ay);
-        else if (!strcmp(op, "armral_demod")) armral_demodulation((uint32_t)n, 128, at, ay, l8);
+        case 12: armral_modulation((uint32_t)(n * q), at, pk, ay); break;
+        case 13: armral_demodulation((uint32_t)n, 128, at, ay, l8); break;
 #endif
-        else return 2;
+        }
+
         if (rep)
             marker();
     }

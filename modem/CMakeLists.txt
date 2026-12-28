@@ -26,7 +26,8 @@ endif()
 
 set(_modem_src src/modem.c src/demod_qam.c src/demod_qam_approx.c src/demod_apsk.c src/nr_const.c src/dvb_const.c)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-  list(APPEND _modem_src src/map_neon.c)
+  enable_language(ASM)
+  list(APPEND _modem_src src/map_neon.c src/qam_a55.S)
 endif()
 
 add_library(dsp_modem_core OBJECT ${_modem_src})
