@@ -138,7 +138,8 @@ int main(int argc, char **argv)
     const char *op = argv[1];
     size_t n = strtoul(argv[2], 0, 0), reps = argc > 3 ? strtoul(argv[3], 0, 0) : 1;
     const char *dist = argc > 4 ? argv[4] : "rand";
-    size_t total = n * reps;
+    /* searches: n sorted keys and reps queries, not reps copies */
+    size_t total = !strncmp(op, "bound", 5) || !strncmp(op, "btree", 5) ? n + reps : n * reps;
     uint64_t *w = malloc(total * 8 + 64);
     for (size_t i = 0; i < total; i++)
         w[i] = gen1(dist, i % n, n);

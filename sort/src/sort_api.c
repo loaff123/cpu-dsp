@@ -238,7 +238,7 @@ static void pairs32(uint32_t *key, void *val, size_t vb, size_t n, int kind, uns
             return;
         }
     }
-    char *t = dsp_tmp_get(tmp, n * (8 + vb), &own);
+    char *t = dsp_tmp_get(tmp, n * (8 + vb) + 32, &own);
     if (!t) {                           /* stable insertion sort, no memory */
         dsp_xform32u(key, n, kind, desc, 0, 0);
         int32_t *k = (int32_t *)key;
@@ -263,8 +263,46 @@ static void pairs32(uint32_t *key, void *val, size_t vb, size_t n, int kind, uns
         dsp_xform32u(key, n, kind, desc, 1, 0);
         return;
     }
-    int64_t *p = (int64_t *)(void *)t;
     uint32_t C = c32(kind, desc, 0);
+    {
+        /* narrow keys (scheduler metrics, small ranges): (key - min) << b |
+         * position fits in 31 bits, so the int32 kernels sort it */
+        uint32_t lo = UINT32_MAX, hi = 0;
+        for (size_t i = 0; i < n; i++) {
+            uint32_t x = key[i];
+            uint32_t s = (x ^ (kind == 2 ? (uint32_t)((int32_t)x >> 31) >> 1 : 0) ^ C) ^ M32;
+            lo = s < lo ? s : lo;
+            hi = s > hi ? s : hi;
+        }
+        unsigned b = 0;
+        while (b < 31 && ((size_t)1 << b) < n)
+            b++;
+        uint64_t range = (uint64_t)hi - lo;
+        if (b < 31 && (range >> (31 - b)) == 0) {
+            int32_t *q = (int32_t *)(void *)t;
+            for (size_t i = 0; i < n; i++) {
+                uint32_t x = key[i];
+                uint32_t s = (x ^ (kind == 2 ? (uint32_t)((int32_t)x >> 31) >> 1 : 0) ^ C) ^ M32;
+                q[i] = (int32_t)((s - lo) << b | (uint32_t)i);
+            }
+            dsp_kern_get()->sort32(q, n);
+            char *vc = t + ((4 * n + 15) & ~(size_t)15);
+            memcpy(vc, val, n * vb);
+            uint32_t mk = ((uint32_t)1 << b) - 1;
+            for (size_t j = 0; j < n; j++) {
+                uint32_t i = (uint32_t)q[j] & mk;
+                uint32_t z = (((uint32_t)q[j] >> b) + lo) ^ M32 ^ C;
+                key[j] = z ^ (kind == 2 ? (uint32_t)((int32_t)z >> 31) >> 1 : 0);
+                if (vb == 4)
+                    ((uint32_t *)val)[j] = ((const uint32_t *)(const void *)vc)[i];
+                else
+                    ((uint64_t *)val)[j] = ((const uint64_t *)(const void *)vc)[i];
+            }
+            dsp_tmp_put(own);
+            return;
+        }
+    }
+    int64_t *p = (int64_t *)(void *)t;
     for (size_t i = 0; i < n; i++) {
         uint32_t x = key[i];
         uint32_t s = x ^ (kind == 2 ? (uint32_t)((int32_t)x >> 31) >> 1 : 0) ^ C;
