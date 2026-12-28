@@ -414,32 +414,6 @@ static void mv_f32(const struct mv_layout *L, uint32_t m, uint32_t n)
     if (!L->pa32 && (L->nv == 1 || L->nv % 4 == 0))
         for (; q + 4 <= nq; q += 4) {
             uint32_t b = q / L->nv;
-            if (m <= 8) {
-                /* all rows at once: each x column is loaded once */
-                float32x4_t sr[8], si[8];
-                for (uint32_t r = 0; r < m; r++)
-                    sr[r] = si[r] = vdupq_n_f32(0);
-                for (uint32_t c = 0; c < n; c++) {
-                    float32x4x2_t x = vld2q_f32((const float *)(L->x32 + (size_t)c * nq + q));
-                    for (uint32_t r = 0; r < m; r++) {
-                        size_t e = (size_t)(r * n + c) * L->nm + b;
-                        float32x4_t ar, ai;
-                        if (L->nv == 1) {
-                            float32x4x2_t a = vld2q_f32((const float *)(L->a32 + e));
-                            ar = a.val[0];
-                            ai = a.val[1];
-                        } else {
-                            ar = vdupq_n_f32(L->a32[e].re);
-                            ai = vdupq_n_f32(L->a32[e].im);
-                        }
-                        sr[r] = vfmsq_f32(vfmaq_f32(sr[r], ar, x.val[0]), ai, x.val[1]);
-                        si[r] = vfmaq_f32(vfmaq_f32(si[r], ar, x.val[1]), ai, x.val[0]);
-                    }
-                }
-                for (uint32_t r = 0; r < m; r++)
-                    vst2q_f32((float *)(L->y32 + (size_t)r * nq + q), (float32x4x2_t){{sr[r], si[r]}});
-                continue;
-            }
             for (uint32_t r = 0; r < m; r++) {
                 float32x4_t sr = vdupq_n_f32(0), si = sr;
                 for (uint32_t c = 0; c < n; c++) {
