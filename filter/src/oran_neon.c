@@ -27,6 +27,8 @@ static const uint8_t ix12[48] = {
     2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 18, 17, 16, 22,
     21, 20, 26, 25, 24, 30, 29, 28, 34, 33, 32, 38, 37, 36, 42, 41,
     24, 30, 29, 28, 34, 33, 32, 38, 37, 36, 42, 41, 40, 46, 45, 44 };
+/* w=12, one register: 4 lanes of 3 bytes (then 4 unused) */
+static const uint8_t p12[16] = { 2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, 255, 255, 255, 255 };
 /* w=14: stream byte b -> lane b/7 (64-bit), byte 6 - b%7 */
 static const uint8_t ix14[48] = {
     6, 5, 4, 3, 2, 1, 0, 14, 13, 12, 11, 10, 9, 8, 22, 21,
@@ -309,6 +311,26 @@ static inline __attribute__((always_inline)) void bfp_c_w(const int16_t *in, uin
         if (w == 9) {
             int16x8_t v[12] = { a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2], a[3], b[3], c[3] };
             pack9_12(out + pb * p + 1, v, pb);
+        } else if (w == 12 && p + 4 < n) {
+            /* per register 12 bytes by one TBL, stored as 16 at +0, +12, +24:
+             * the 4 extra bytes are overwritten by the next store, or by the
+             * next PRB, which is written later (its udCompParam byte too:
+             * the exponents of this group were stored above, so PRB i's
+             * overrun into PRB i+1's byte is repaired below) */
+            const uint8x16_t i12 = vld1q_u8(p12);
+            for (int i = 0; i < 4; i++) {
+                a[i] = lane12(a[i]);
+                b[i] = lane12(b[i]);
+                c[i] = lane12(c[i]);
+            }
+            for (int i = 0; i < 4; i++) {
+                uint8_t *o = out + pb * (p + i) + 1;
+                vst1q_u8(o, vqtbl1q_u8(vreinterpretq_u8_s16(a[i]), i12));
+                vst1q_u8(o + 12, vqtbl1q_u8(vreinterpretq_u8_s16(b[i]), i12));
+                vst1q_u8(o + 24, vqtbl1q_u8(vreinterpretq_u8_s16(c[i]), i12));
+            }
+            for (int i = 1; i < 4; i++)
+                vst1q_lane_u8(out + pb * (p + i), vreinterpretq_u8_s16(vnegq_s16(ne[i])), 0);
         } else if (w == 12 || w == 14) {
             for (int i = 0; i < 4; i++) {      /* all lane merges first, then the TBLs */
                 a[i] = w == 12 ? lane12(a[i]) : lane14(a[i]);
