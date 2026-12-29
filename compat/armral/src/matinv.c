@@ -99,8 +99,8 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
         memcpy(R + i * h, a + (i + h) * n, sizeof(armral_cmplx_f32_t) * h);
         memcpy(S + i * h, a + (i + h) * n + h, sizeof(armral_cmplx_f32_t) * h);
     }
-    if (h == 4) {
-        inverse1(4, P, Pi);
+    if (h <= 8) {
+        inverse1(h, P, Pi);
     } else {
         schur_inverse(h, P, Pi);
     }
@@ -111,8 +111,8 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
         S[i].re -= T[i].re;
         S[i].im -= T[i].im;
     }
-    if (h == 4) {
-        inverse1(4, S, Si);
+    if (h <= 8) {
+        inverse1(h, S, Si);
     } else {
         schur_inverse(h, S, Si);
     }
@@ -130,61 +130,108 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
 }
 
 #if AC_NEON
-/* 4x4 by Gauss-Jordan with partial pivoting on [A | I], rows of 8 complex
- * values held as re / im planes of two float32x4 each. */
-static void neon_inv4(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+/* In-place Gauss-Jordan without pivoting (as ArmRAL's closed forms), rows
+ * as re / im planes in registers. Step k: p = 1 / a_kk; row k is set to
+ * (1 at k) then scaled by p; every other row i loses f_i = a_ik times row
+ * k after its lane k is cleared, which leaves -f_i p there. After n steps
+ * the matrix holds its inverse. */
+static inline void gj_rcp(float32x4_t r, float32x4_t i, float32x4_t *pr, float32x4_t *pi)
 {
-    float R[4][8], I[4][8];
+    float32x4_t m = vfmaq_f32(vmulq_f32(r, r), i, i);
+    float32x4_t e = vrecpeq_f32(m);
+    e = vmulq_f32(e, vrecpsq_f32(m, e));
+    e = vmulq_f32(e, vrecpsq_f32(m, e));
+    *pr = vmulq_f32(r, e);
+    *pi = vnegq_f32(vmulq_f32(i, e));
+}
+
+#define GJ_ROW_SCALE(R, I, pr, pi)                                                  \
+    do {                                                                            \
+        float32x4_t nr_ = vfmsq_f32(vmulq_f32(R, pr), I, pi);                       \
+        I = vfmaq_f32(vmulq_f32(I, pr), R, pi);                                     \
+        R = nr_;                                                                    \
+    } while (0)
+/* row (R, I) -= f * (KR, KI), f = lane L of (FR, FI) */
+#define GJ_ROW_SUB(R, I, KR, KI, FR, FI, L)                                         \
+    do {                                                                            \
+        R = vfmaq_laneq_f32(vfmsq_laneq_f32(R, KR, FR, L), KI, FI, L);              \
+        I = vfmsq_laneq_f32(vfmsq_laneq_f32(I, KI, FR, L), KR, FI, L);              \
+    } while (0)
+
+static void gj4(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+{
+    float32x4_t R[4], I[4];
     for (int r = 0; r < 4; r++) {
         float32x4x2_t v = vld2q_f32((const float *)(a + 4 * r));
-        vst1q_f32(R[r], v.val[0]);
-        vst1q_f32(I[r], v.val[1]);
-        float32x4_t e = vdupq_n_f32(0);
-        vst1q_f32(R[r] + 4, e);
-        vst1q_f32(I[r] + 4, e);
-        R[r][4 + r] = 1;
+        R[r] = v.val[0];
+        I[r] = v.val[1];
     }
-    int perm[4] = {0, 1, 2, 3};
-    for (int c = 0; c < 4; c++) {
-        int p = c;
-        float best = R[perm[c]][c] * R[perm[c]][c] + I[perm[c]][c] * I[perm[c]][c];
-        for (int r = c + 1; r < 4; r++) {
-            float v = R[perm[r]][c] * R[perm[r]][c] + I[perm[r]][c] * I[perm[r]][c];
-            if (v > best) {
-                best = v;
-                p = r;
-            }
+#define GJ4_STEP(K)                                                                 \
+    do {                                                                            \
+        float32x4_t pr, pi;                                                         \
+        gj_rcp(vdupq_laneq_f32(R[K], K), vdupq_laneq_f32(I[K], K), &pr, &pi);       \
+        R[K] = vsetq_lane_f32(1.0f, R[K], K);                                       \
+        I[K] = vsetq_lane_f32(0.0f, I[K], K);                                       \
+        GJ_ROW_SCALE(R[K], I[K], pr, pi);                                           \
+        for (int i = 0; i < 4; i++) {                                               \
+            if (i == K)                                                             \
+                continue;                                                           \
+            float32x4_t fr = R[i], fi = I[i];                                       \
+            R[i] = vsetq_lane_f32(0.0f, R[i], K);                                   \
+            I[i] = vsetq_lane_f32(0.0f, I[i], K);                                   \
+            GJ_ROW_SUB(R[i], I[i], R[K], I[K], fr, fi, K);                          \
+        }                                                                           \
+    } while (0)
+    GJ4_STEP(0);
+    GJ4_STEP(1);
+    GJ4_STEP(2);
+    GJ4_STEP(3);
+#undef GJ4_STEP
+    for (int r = 0; r < 4; r++)
+        vst2q_f32((float *)(o + 4 * r), (float32x4x2_t){{R[r], I[r]}});
+}
+
+/* 8x8: rows of two vectors per plane */
+static void gj8(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+{
+    float32x4_t R[8][2], I[8][2];
+    for (int r = 0; r < 8; r++)
+        for (int h = 0; h < 2; h++) {
+            float32x4x2_t v = vld2q_f32((const float *)(a + 8 * r + 4 * h));
+            R[r][h] = v.val[0];
+            I[r][h] = v.val[1];
         }
-        int t = perm[c];
-        perm[c] = perm[p];
-        perm[p] = t;
-        const int pc = perm[c];
-        /* pivot row times 1 / pivot */
-        float d = 1.0f / best, pr = R[pc][c] * d, pi = -I[pc][c] * d;
-        for (int h = 0; h < 8; h += 4) {
-            float32x4_t xr = vld1q_f32(R[pc] + h), xi = vld1q_f32(I[pc] + h);
-            vst1q_f32(R[pc] + h, vfmsq_n_f32(vmulq_n_f32(xr, pr), xi, pi));
-            vst1q_f32(I[pc] + h, vfmaq_n_f32(vmulq_n_f32(xi, pr), xr, pi));
-        }
-        for (int q = 0; q < 4; q++) {
-            if (q == c)
-                continue;
-            const int r = perm[q];
-            float fr = R[r][c], fi = I[r][c];
-            for (int h = 0; h < 8; h += 4) {
-                float32x4_t yr = vld1q_f32(R[pc] + h), yi = vld1q_f32(I[pc] + h);
-                float32x4_t xr = vld1q_f32(R[r] + h), xi = vld1q_f32(I[r] + h);
-                xr = vfmaq_n_f32(vfmsq_n_f32(xr, yr, fr), yi, fi);
-                xi = vfmsq_n_f32(vfmsq_n_f32(xi, yi, fr), yr, fi);
-                vst1q_f32(R[r] + h, xr);
-                vst1q_f32(I[r] + h, xi);
-            }
-        }
-    }
-    for (int q = 0; q < 4; q++) {
-        float32x4x2_t v = {{vld1q_f32(R[perm[q]] + 4), vld1q_f32(I[perm[q]] + 4)}};
-        vst2q_f32((float *)(o + 4 * q), v);
-    }
+#define GJ8_STEP(K)                                                                 \
+    do {                                                                            \
+        enum { H = (K) / 4, L = (K) % 4 };                                          \
+        float32x4_t pr, pi;                                                         \
+        gj_rcp(vdupq_laneq_f32(R[K][H], L), vdupq_laneq_f32(I[K][H], L), &pr, &pi); \
+        R[K][H] = vsetq_lane_f32(1.0f, R[K][H], L);                                 \
+        I[K][H] = vsetq_lane_f32(0.0f, I[K][H], L);                                 \
+        GJ_ROW_SCALE(R[K][0], I[K][0], pr, pi);                                     \
+        GJ_ROW_SCALE(R[K][1], I[K][1], pr, pi);                                     \
+        for (int i = 0; i < 8; i++) {                                               \
+            if (i == K)                                                             \
+                continue;                                                           \
+            float32x4_t fr = R[i][H], fi = I[i][H];                                 \
+            R[i][H] = vsetq_lane_f32(0.0f, R[i][H], L);                             \
+            I[i][H] = vsetq_lane_f32(0.0f, I[i][H], L);                             \
+            GJ_ROW_SUB(R[i][0], I[i][0], R[K][0], I[K][0], fr, fi, L);              \
+            GJ_ROW_SUB(R[i][1], I[i][1], R[K][1], I[K][1], fr, fi, L);              \
+        }                                                                           \
+    } while (0)
+    GJ8_STEP(0);
+    GJ8_STEP(1);
+    GJ8_STEP(2);
+    GJ8_STEP(3);
+    GJ8_STEP(4);
+    GJ8_STEP(5);
+    GJ8_STEP(6);
+    GJ8_STEP(7);
+#undef GJ8_STEP
+    for (int r = 0; r < 8; r++)
+        for (int h = 0; h < 2; h++)
+            vst2q_f32((float *)(o + 8 * r + 4 * h), (float32x4x2_t){{R[r][h], I[r][h]}});
 }
 #endif
 
@@ -194,13 +241,7 @@ static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armr
     switch (size) {
 #if AC_NEON
     case 4:
-        if (src == dst) {
-            armral_cmplx_f32_t t[16];
-            memcpy(t, src, sizeof t);
-            neon_inv4(t, dst);
-        } else {
-            neon_inv4(src, dst);
-        }
+        gj4(src, dst);                   /* in place is fine: loads come first */
         return ARMRAL_SUCCESS;
 #else
     case 4:
@@ -216,7 +257,16 @@ static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armr
             dst[i].im = o[i].im;
         }
         return ARMRAL_SUCCESS;
-    case 8: case 16: {
+#if AC_NEON
+    case 8:
+        gj8(src, dst);
+        return ARMRAL_SUCCESS;
+#endif
+    case 16:
+#if !AC_NEON
+    case 8:
+#endif
+    {
         if (src == dst) {
             armral_cmplx_f32_t t[256];
             memcpy(t, src, sizeof(armral_cmplx_f32_t) * size * size);
