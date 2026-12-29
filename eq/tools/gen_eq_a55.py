@@ -1207,7 +1207,7 @@ def build_phase(NR, NL, MMSE, U, phase, m=1):
     def block(kind):
         b = Block()
         uses = {}
-        idx = lower(g.ops, b, uses, {}, True, steps, set())
+        idx = lower(g.ops, b, uses, {}, not _es.HW, steps, set())   # ST2 not measured (#11)
         for j, i in tie_pairs(g.ops, {}):
             b.ops[idx[i]].after.add(idx[j])
         for i, o in enumerate(g.ops):
@@ -1235,7 +1235,11 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None, m=1):
     else:
         block, keys = build_kernel(NR, NL, MMSE, U, piped, st2)
     pre = PREFIX
-    if phase == 'GAH':
+    if phase == 'GSB':
+        phase = 'GB1'
+        block, keys, _ = build_phase(NR, NL, MMSE, U, phase, m)
+        name = pre + 's%dx%d_%s_b' % (NR, NL, 'mmse' if MMSE else 'zf')
+    elif phase == 'GAH':
         name = pre + 's%dx%d_%s_a' % (NR, NL, 'mmse' if MMSE else 'zf')
     elif phase == 'GS':
         name = pre + 's%dx%d_%s_x%d' % (NR, NL, 'mmse' if MMSE else 'zf', 4 * m)
@@ -1525,7 +1529,10 @@ def gen_grouped(only, tab):
         if only and (NR, NL) not in only:
             continue
         for MMSE in ([0] if NL == 1 else [0, 1]):
-            phases = ['GB'] if NL == 1 else (['GA', 'GB1', 'GB2'] if NL >= 3 else ['GAB'])
+            if NL >= 3:
+                gen_shared(NR, NL, MMSE, tab)
+                continue
+            phases = ['GB'] if NL == 1 else ['GAB']
             res = []
             for ph in phases:
                 best = None
@@ -1546,6 +1553,8 @@ def gen_grouped(only, tab):
                 sys.stderr.write('grouped %dx%d mmse=%d %s U=%d: %.0f cycles per block\n' %
                                  (NR, NL, MMSE, ph, r[1], r[2] * 4))
         for m in (1, 3):
+            if NL >= 3:
+                break
             try:
                 r = gen(NR, NL, 1, 1, False, False, 1, phase='GX', m=m)
             except RuntimeError:
@@ -1557,6 +1566,24 @@ def gen_grouped(only, tab):
             tab.append(('gx', NR, NL, m, r[0], r[1]))
             sys.stderr.write('grouped %dx%d apply %d REs per group: %.2f cycles per RE\n' %
                              (NR, NL, 4 * m, r[2] * 4 / (16 * m)))
+
+
+def gen_shared(NR, NL, MMSE, tab):
+    """Shared-factor grouped kernels (3-4 layers): GAH, GSB, GS for 4 and 12 REs."""
+    for ph, m in (('GAH', 1), ('GSB', 1), ('GS', 1), ('GS', 3)):
+        best = None
+        for U in ((1, 2) if ph != 'GS' else (1,)):
+            try:
+                r = gen(NR, NL, MMSE, U, False, False, 1, phase=ph, m=m)
+            except RuntimeError:
+                r = None
+            if r and (best is None or r[2] < best[2]):
+                best = r
+        if best is None:
+            sys.stderr.write('shared %dx%d mmse=%d %s: C path\n' % (NR, NL, MMSE, ph))
+            continue
+        print('\n'.join(best[3]))
+        sys.stderr.write('shared %dx%d mmse=%d %s m=%d U=%d: %.2f\n' % (NR, NL, MMSE, ph, m, best[1], best[2]))
 
 
 def write_header(tab, path=None):
@@ -1658,7 +1685,10 @@ def gen_grouped(only, tab):
         if only and (NR, NL) not in only:
             continue
         for MMSE in ([0] if NL == 1 else [0, 1]):
-            phases = ['GB'] if NL == 1 else (['GA', 'GB1', 'GB2'] if NL >= 3 else ['GAB'])
+            if NL >= 3:
+                gen_shared(NR, NL, MMSE, tab)
+                continue
+            phases = ['GB'] if NL == 1 else ['GAB']
             res = []
             for ph in phases:
                 best = None
@@ -1679,6 +1709,8 @@ def gen_grouped(only, tab):
                 sys.stderr.write('grouped %dx%d mmse=%d %s U=%d: %.0f cycles per block\n' %
                                  (NR, NL, MMSE, ph, r[1], r[2] * 4))
         for m in (1, 3):
+            if NL >= 3:
+                break
             try:
                 r = gen(NR, NL, 1, 1, False, False, 1, phase='GX', m=m)
             except RuntimeError:
@@ -1690,6 +1722,24 @@ def gen_grouped(only, tab):
             tab.append(('gx', NR, NL, m, r[0], r[1]))
             sys.stderr.write('grouped %dx%d apply %d REs per group: %.2f cycles per RE\n' %
                              (NR, NL, 4 * m, r[2] * 4 / (16 * m)))
+
+
+def gen_shared(NR, NL, MMSE, tab):
+    """Shared-factor grouped kernels (3-4 layers): GAH, GSB, GS for 4 and 12 REs."""
+    for ph, m in (('GAH', 1), ('GSB', 1), ('GS', 1), ('GS', 3)):
+        best = None
+        for U in ((1, 2) if ph != 'GS' else (1,)):
+            try:
+                r = gen(NR, NL, MMSE, U, False, False, 1, phase=ph, m=m)
+            except RuntimeError:
+                r = None
+            if r and (best is None or r[2] < best[2]):
+                best = r
+        if best is None:
+            sys.stderr.write('shared %dx%d mmse=%d %s: C path\n' % (NR, NL, MMSE, ph))
+            continue
+        print('\n'.join(best[3]))
+        sys.stderr.write('shared %dx%d mmse=%d %s m=%d U=%d: %.2f\n' % (NR, NL, MMSE, ph, m, best[1], best[2]))
 
 
 def write_header(tab, path=None):

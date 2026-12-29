@@ -31,6 +31,18 @@
 #define EQ_KGX(a, b, c, f)
 #define EQ_KGX_DEFAULT
 #endif
+#ifndef EQ_KSA
+#define EQ_KSA(a, b, c, d, f)
+#define EQ_KSA_DEFAULT
+#endif
+#ifndef EQ_KSB
+#define EQ_KSB(a, b, c, d, f)
+#define EQ_KSB_DEFAULT
+#endif
+#ifndef EQ_KSX
+#define EQ_KSX(a, b, c, d, f)
+#define EQ_KSX_DEFAULT
+#endif
 EQ_KRE(1, 1, 0, 4, eq_a55_1x1_zf)
 EQ_KRE(2, 1, 0, 4, eq_a55_2x1_zf)
 EQ_KRE(4, 1, 0, 2, eq_a55_4x1_zf)
@@ -48,7 +60,7 @@ EQ_KA(4, 4, 0, 2, eq_a55_4x4_zf_a)
 EQ_KB(3, 1, 2, eq_a55_l3_mmse_b)
 EQ_KB(3, 0, 2, eq_a55_l3_zf_b)
 EQ_KB(4, 1, 1, eq_a55_l4_mmse_b)
-EQ_KB(4, 0, 1, eq_a55_l4_zf_b)
+EQ_KB(4, 0, 2, eq_a55_l4_zf_b)
 EQ_KGX(1, 1, 12, eq_a55_g1x1_x12)
 EQ_KGX(1, 1, 4, eq_a55_g1x1_x4)
 EQ_KGB(1, 1, 0, 2, eq_a55_g1x1_zf_w)
@@ -74,6 +86,22 @@ EQ_KGX(4, 4, 4, eq_a55_g4x4_x4)
 EQ_KGA(4, 4, 0, 2, eq_a55_g4x4_zf_a)
 EQ_KGB(4, 4, 0, 2, eq_a55_g4x4_zf_w1)
 EQ_KGC(4, 4, 0, 1, eq_a55_g4x4_zf_w2)
+EQ_KSA(4, 3, 0, 2, eq_a55_s4x3_zf_a)
+EQ_KSB(4, 3, 0, 2, eq_a55_s4x3_zf_b)
+EQ_KSX(4, 3, 0, 4, eq_a55_s4x3_zf_x4)
+EQ_KSX(4, 3, 0, 12, eq_a55_s4x3_zf_x12)
+EQ_KSA(4, 3, 1, 2, eq_a55_s4x3_mmse_a)
+EQ_KSB(4, 3, 1, 2, eq_a55_s4x3_mmse_b)
+EQ_KSX(4, 3, 1, 4, eq_a55_s4x3_mmse_x4)
+EQ_KSX(4, 3, 1, 12, eq_a55_s4x3_mmse_x12)
+EQ_KSA(4, 4, 0, 2, eq_a55_s4x4_zf_a)
+EQ_KSB(4, 4, 0, 2, eq_a55_s4x4_zf_b)
+EQ_KSX(4, 4, 0, 4, eq_a55_s4x4_zf_x4)
+EQ_KSX(4, 4, 0, 12, eq_a55_s4x4_zf_x12)
+EQ_KSA(4, 4, 1, 2, eq_a55_s4x4_mmse_a)
+EQ_KSB(4, 4, 1, 2, eq_a55_s4x4_mmse_b)
+EQ_KSX(4, 4, 1, 4, eq_a55_s4x4_mmse_x4)
+EQ_KSX(4, 4, 1, 12, eq_a55_s4x4_mmse_x12)
 #ifdef EQ_KRE_DEFAULT
 #undef EQ_KRE
 #undef EQ_KRE_DEFAULT
@@ -101,4 +129,16 @@ EQ_KGC(4, 4, 0, 1, eq_a55_g4x4_zf_w2)
 #ifdef EQ_KGX_DEFAULT
 #undef EQ_KGX
 #undef EQ_KGX_DEFAULT
+#endif
+#ifdef EQ_KSA_DEFAULT
+#undef EQ_KSA
+#undef EQ_KSA_DEFAULT
+#endif
+#ifdef EQ_KSB_DEFAULT
+#undef EQ_KSB
+#undef EQ_KSB_DEFAULT
+#endif
+#ifdef EQ_KSX_DEFAULT
+#undef EQ_KSX
+#undef EQ_KSX_DEFAULT
 #endif

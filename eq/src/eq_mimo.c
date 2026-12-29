@@ -724,7 +724,9 @@ AI void kern_grp_shared(const int NR, const int NL, const int MMSE, const struct
 AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
                  const struct kargs *a, int nblk)
 {
-    if (NL >= 3 && !IRC) {
+    /* 3-4 layers: shared factors with 4 REs per group (or without generated
+     * W kernels); with more REs per group forming W pays */
+    if (NL >= 3 && !IRC && (a->S == 4 || !a->gw_b)) {
         kern_grp_shared(NR, NL, MMSE, a, nblk);
         return;
     }
@@ -795,6 +797,9 @@ EQ_HIDDEN int eq_kernel_set = -1;   /* -1 by core type, 1 a55, 2 lq */
 #define EQ_KGB(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
 #define EQ_KGC(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
 #define EQ_KGX(R, L, S, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
+#define EQ_KSA(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
+#define EQ_KSB(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
+#define EQ_KSX(R, L, M, S, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
 #include "eq_a55.h"
 #include "eq_lq.h"
 #undef EQ_KRE
@@ -804,6 +809,9 @@ EQ_HIDDEN int eq_kernel_set = -1;   /* -1 by core type, 1 a55, 2 lq */
 #undef EQ_KGB
 #undef EQ_KGC
 #undef EQ_KGX
+#undef EQ_KSA
+#undef EQ_KSB
+#undef EQ_KSX
 typedef void (*gw_fn)(const struct kargs *, int, float *, float *);
 struct kset {
     struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int); } re[24];
@@ -812,6 +820,8 @@ struct kset {
     struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int, float *); } ga[16];
     struct { unsigned char nr, nl, mmse, u; gw_fn f; } gb[16], gc[16];
     struct { unsigned char nr, nl, s; void (*f)(const struct kargs *, int, float *); } gx[24];
+    struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int, float *); } sa[8];
+    struct { unsigned char nr, nl, mmse, u; gw_fn f; } sb[8], sx[16];
 };
 static const struct kset kset_a55 = {
     {
@@ -849,6 +859,21 @@ static const struct kset kset_a55 = {
 #include "eq_a55.h"
 #undef EQ_KGX
     },
+    {
+#define EQ_KSA(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KSA
+    },
+    {
+#define EQ_KSB(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KSB
+    },
+    {
+#define EQ_KSX(R, L, M, S, f) {R, L, M, S, f},
+#include "eq_a55.h"
+#undef EQ_KSX
+    },
 };
 static const struct kset kset_lq = {
     {
@@ -885,6 +910,21 @@ static const struct kset kset_lq = {
 #define EQ_KGX(R, L, S, f) {R, L, S, f},
 #include "eq_lq.h"
 #undef EQ_KGX
+    },
+    {
+#define EQ_KSA(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_lq.h"
+#undef EQ_KSA
+    },
+    {
+#define EQ_KSB(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_lq.h"
+#undef EQ_KSB
+    },
+    {
+#define EQ_KSX(R, L, M, S, f) {R, L, M, S, f},
+#include "eq_lq.h"
+#undef EQ_KSX
     },
 };
 
@@ -1169,6 +1209,22 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
                     gu = a.ks->gc[k].u > gu ? a.ks->gc[k].u : gu;
                 }
             a.gw_u = gu;
+            for (unsigned k = 0; a.ks->sa[k].f; k++)   /* shared factors, 3-4 layers */
+                if (a.ks->sa[k].nr == NR && a.ks->sa[k].nl == NL && a.ks->sa[k].mmse == mmse) {
+                    a.gs_a = a.ks->sa[k].f;
+                    a.gs_u = a.ks->sa[k].u;
+                }
+            for (unsigned k = 0; a.ks->sb[k].f; k++)
+                if (a.ks->sb[k].nr == NR && a.ks->sb[k].nl == NL && a.ks->sb[k].mmse == mmse) {
+                    a.gs_b = a.ks->sb[k].f;
+                    a.gs_u = a.ks->sb[k].u > a.gs_u ? a.ks->sb[k].u : a.gs_u;
+                }
+            for (unsigned k = 0; a.ks->sx[k].f; k++)
+                if (a.ks->sx[k].nr == NR && a.ks->sx[k].nl == NL && a.ks->sx[k].mmse == mmse &&
+                    a.ks->sx[k].u == S) {
+                    a.gs_x = a.ks->sx[k].f;
+                    a.gs_m = S / 4;
+                }
             for (unsigned k = 0; a.ks->gx[k].f; k++)
                 if (a.ks->gx[k].nr == NR && a.ks->gx[k].nl == NL && a.ks->gx[k].s == S) {
                     a.gx = a.ks->gx[k].f;
