@@ -87,10 +87,13 @@ Measured A55 rules (llvm-mca A55 in brackets), cycles per RE, before -> after:
 What changed: fused Gram + W kernels for 1-2 layers, an interleaved apply
 (Y wr by element + rev64(Y) (-wi, wi), no UZP/ZIP), and for 3-4 layers a
 shared-factor path (the group's LDL^H factors, one solve per RE vector,
-instead of forming W); phase kernels re-annealed; the LDR Q set (A78/N1)
-now uses the A55 grouped kernels (4x4 with 4 REs per matrix: A78 80.6 ->
-73.7, N1 58.0 -> 51.6; with 12: A78 52.4 -> 66.5, N1 32.4 -> 43.6, a
-regression on big cores). ArmRAL keeps its lead with one channel matrix
+instead of forming W); phase kernels re-annealed. The LDR Q set (A78/N1)
+uses the A55 grouped kernels only where they beat the C path on both
+models (`src/eq_lq_grouped.h`: 4x4 with 4 REs per matrix), and the C
+path no longer writes the signed pairs it does not use. A78 / N1, cycles
+per RE, before -> after: 2x2 4 REs 20.1 / 10.7 -> 20.2 / 10.8, 12 REs
+14.3 / 7.6 -> 11.7 / 6.6; 4x4 4 REs 80.6 / 58.0 -> 73.5 / 51.4, 12 REs
+52.4 / 32.4 -> 42.0 / 28.2. ArmRAL keeps its lead with one channel matrix
 per 4 REs (2x2 by 5%, 4x4 by 20% on the measured rules, more on llvm-mca
 and the out-of-order models): its inverse + solve leave out the Gram
 matrix and G, which dsp_eq computes. Rejected: a 2x2-block (Schur) solve

@@ -10,6 +10,7 @@ EQ_HIDDEN extern int eq_use_asm;
 /* generated kernel set: -1 by core type (default), 1 Cortex-A55 set,
  * 2 LDR Q set (out-of-order cores) */
 EQ_HIDDEN extern int eq_kernel_set;
+EQ_HIDDEN extern int eq_lq_grouped;   /* LDR Q set grouped kernels: -1 auto, 0, 1 */
 /* 1 when the calling thread runs on a little (in-order) core: Cortex-A53,
  * A55, A510, A520 */
 EQ_HIDDEN int eq_cpu_little(void);

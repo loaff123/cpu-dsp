@@ -74,6 +74,8 @@ struct kargs {
     void (*gs_b)(const struct kargs *, int, float *, float *);
     void (*gs_x)(const struct kargs *, int, float *, float *);
     int gs_u, gs_m;
+    int gshared;   /* 3-4 layers grouped: shared factors (chosen by kernel set, not by
+                      whether its assembly runs, so C and assembly stay comparable) */
     const struct kset *ks;   /* generated kernel set for this call, or NULL */
 };
 
@@ -539,7 +541,10 @@ AI void grp_w(const int NR, const int NL, const int MMSE, const int IRC, const s
         vf_st(wb + 4 * (2 * NL * NR + l), nv[l]);
     }
     /* signed pairs (-wi, wi) per group for the interleaved apply kernels:
-     * for (l, r) two q registers, groups 0, 1 then 2, 3 */
+     * for (l, r) two q registers, groups 0, 1 then 2, 3 (only when one of
+     * them applies this block) */
+    if (!a->gx)
+        return;
     float *pb = wb + 4 * (2 * NL * NR + NL);
     UNR for (int l = 0; l < NL; l++)
         UNR for (int r = 0; r < NR; r++) {
@@ -725,8 +730,10 @@ AI void kern_grp_shared(const int NR, const int NL, const int MMSE, const struct
 AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
                  const struct kargs *a, int nblk)
 {
-    /* 3-4 layers: shared factors (one solve per RE vector) instead of W */
-    if (NL >= 3 && !IRC) {
+    /* 3-4 layers: shared factors (one solve per RE vector) instead of W where
+     * generated kernels exist; the C W path otherwise (faster than the C
+     * shared-factor path on the out-of-order models) */
+    if (NL >= 3 && !IRC && a->gshared) {
         kern_grp_shared(NR, NL, MMSE, a, nblk);
         return;
     }
@@ -783,6 +790,7 @@ _Static_assert(offsetof(struct kargs, h) == 64 && offsetof(struct kargs, x) == 3
 
 EQ_HIDDEN int eq_use_asm = 1;
 EQ_HIDDEN int eq_kernel_set = -1;   /* -1 by core type, 1 a55, 2 lq */
+EQ_HIDDEN int eq_lq_grouped = -1;   /* LDR Q set, grouped kernels: -1 per configuration, 0 never, 1 always */
 
 #if EQ_NEON && defined(EQ_HAVE_A55)
 /* Generated assembly, two kernel sets: eq_a55_* scheduled with the issue
@@ -931,6 +939,21 @@ static const struct kset kset_lq = {
 };
 
 /* kernel set for the calling core: eq_kernel_set overrides (tests) */
+/* LDR Q set (out-of-order cores): the A55 grouped kernels only where they
+ * beat the C path on the Cortex-A78 and Neoverse-N1 models (README) */
+static int lq_grouped_ok(int NR, int NL, int S)
+{
+    if (eq_lq_grouped >= 0)
+        return eq_lq_grouped;
+    static const unsigned char ok[][3] = {
+#include "eq_lq_grouped.h"
+        {0, 0, 0}};
+    for (unsigned k = 0; ok[k][0]; k++)
+        if (ok[k][0] == NR && ok[k][1] == NL && ok[k][2] == S)
+            return 1;
+    return 0;
+}
+
 static const struct kset *kset_now(void)
 {
     int k = eq_kernel_set;
@@ -1181,6 +1204,13 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
         a.nv[l] = nvar[l];
     }
 #if EQ_NEON && defined(EQ_HAVE_A55)
+    {   /* algorithm for 3-4 layer grouped channels: the set's choice */
+        const struct kset *k0 = kset_now();
+        for (unsigned k = 0; NL >= 3 && S % 4 == 0 && k0->sa[k].f; k++)
+            if (k0->sa[k].nr == NR && k0->sa[k].nl == NL &&
+                (k0 != &kset_lq || lq_grouped_ok(NR, NL, S)))
+                a.gshared = 1;
+    }
     if (eq_use_asm) {
         a.ks = kset_now();
         for (unsigned k = 0; a.ks->b[k].f; k++)
@@ -1193,7 +1223,7 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
                 a.phase_a = a.ks->a[k].f;
                 a.phase_au = a.ks->a[k].u;
             }
-        if (S % 4 == 0 && !spr) {   /* grouped channel: W kernels and apply */
+        if (S % 4 == 0 && !spr && (a.ks != &kset_lq || lq_grouped_ok(NR, NL, S))) {   /* grouped */
             int gu = 1;
             for (unsigned k = 0; a.ks->gb[k].f; k++)
                 if (a.ks->gb[k].nr == NR && a.ks->gb[k].nl == NL && a.ks->gb[k].mmse == mmse) {

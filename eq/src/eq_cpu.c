@@ -17,6 +17,9 @@
 /* DSP_EQ_KERNELS=a55|lq|c forces a kernel set (read once at load time) */
 __attribute__((constructor)) static void eq_env_init(void)
 {
+    const char *g = getenv("DSP_EQ_LQ_GROUPED");   /* measurement: 0/1 */
+    if (g)
+        eq_lq_grouped = atoi(g);
     const char *e = getenv("DSP_EQ_KERNELS");
     if (!e)
         return;
