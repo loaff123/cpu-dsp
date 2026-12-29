@@ -67,6 +67,12 @@ struct kargs {
     int gw_u;                                                     /* blocks per W iteration */
     void (*gx)(const struct kargs *, int, float *);
     int gx_m;
+    /* grouped, 3-4 layers (shared factors): Gram + H planes (gs_a), L and
+     * scales (gs_b: x2 buffers, x3 nvar), apply (gs_x) */
+    void (*gs_a)(const struct kargs *, int, float *);
+    void (*gs_b)(const struct kargs *, int, float *, float *);
+    void (*gs_x)(const struct kargs *, int, float *, float *);
+    int gs_u, gs_m;
     const struct kset *ks;   /* generated kernel set for this call, or NULL */
 };
 
@@ -580,9 +586,148 @@ AI void grp_apply(const int NR, const int NL, const int S, const float *const *y
     }
 }
 
+/* Grouped channel, 3 and 4 layers: shared factors instead of W. Per block
+ * (four groups in the lanes): Gram matrix, LDL^H, diag(A^-1), the MMSE
+ * scales and nvar, and the conjugated channel, all to buffers; per RE vector
+ * (one group): z = H^H y, x = A^-1 z with the group's L, scaled, by element.
+ * Forming W would take one solve per receive antenna and group; this costs
+ * one solve per RE vector instead, which is cheaper for 3-4 layers. The
+ * arithmetic is that of the per-RE kernels with H constant over the group.
+ * Buffer layout per block (q registers, four lanes): Gram region gram_keys,
+ * L region gl_keys (l_ij re, im, rd_j, sc_l), H region (hr, hi per k =
+ * r * NL + l), nvar in wbuf at index 2 NL NR + l (stride K). The generated
+ * kernels (gen_eq_a55.py GAH, GB1, GS) use the same. */
+AI void grp_s_prep(const int NR, const int NL, const int MMSE, const struct kargs *a, size_t g0,
+                   float *lb, float *hb, float *wb)
+{
+    const vf s2 = vf_dup(a->s2);
+    vf hr[MAXR * MAXL], hi[MAXR * MAXL];
+    UNR for (int k = 0; k < NR * NL; k++) {
+        vf_ld2(a->h[k] + 2 * g0, &hr[k], &hi[k]);
+        vf_st(hb + 4 * (2 * k), hr[k]);
+        vf_st(hb + 4 * (2 * k + 1), hi[k]);
+    }
+    vf ad[MAXL], ar[MAXL][MAXL], ai[MAXL][MAXL];
+    vf lr[MAXL][MAXL], li[MAXL][MAXL], rd[MAXL], q[MAXL];
+    gram(NR, NL, hr, hi, ad, ar, ai);
+    if (MMSE)
+        UNR for (int l = 0; l < NL; l++)
+            ad[l] = vf_add(ad[l], s2);
+    ldl(NL, ad, ar, ai, lr, li, rd);
+    ldl_diag(NL, lr, li, rd, q);
+    int p = 0;
+    UNR for (int i = 0; i < NL; i++)
+        UNR for (int j = 0; j < i; j++, p++) {
+            vf_st(lb + 4 * p, lr[i][j]);
+            vf_st(lb + 4 * (NL * (NL - 1) / 2 + p), li[i][j]);
+        }
+    const int o = NL * (NL - 1);
+    UNR for (int l = 0; l < NL; l++) {
+        vf one = vf_dup(1.0f), dum = one, sc = one, nv;
+        finish(MMSE, s2, q[l], &sc, &dum, &nv);
+        vf_st(lb + 4 * (o + l), rd[l]);
+        if (MMSE)
+            vf_st(lb + 4 * (o + NL + l), sc);
+        vf_st(wb + 4 * (2 * NL * NR + l), nv);
+    }
+}
+
+AI void grp_s_apply(const int NR, const int NL, const int MMSE, const int S, const float *const *yp,
+                    float *const *xp, float *const *np, size_t g0, const float *lb, const float *hb,
+                    const float *wb)
+{
+    const int o = NL * (NL - 1), P = NL * (NL - 1) / 2;
+    for (int j = 0; j < 4; j++) {
+        vf hr[MAXR * MAXL], hi[MAXR * MAXL], lr[MAXL][MAXL], li[MAXL][MAXL], rd[MAXL], sc[MAXL], nv[MAXL];
+        UNR for (int k = 0; k < NR * NL; k++) {
+            hr[k] = vf_ld1r(hb + 4 * (2 * k) + j);
+            hi[k] = vf_ld1r(hb + 4 * (2 * k + 1) + j);
+        }
+        int p = 0;
+        UNR for (int i = 0; i < NL; i++)
+            UNR for (int jj = 0; jj < i; jj++, p++) {
+                lr[i][jj] = vf_ld1r(lb + 4 * p + j);
+                li[i][jj] = vf_ld1r(lb + 4 * (P + p) + j);
+            }
+        UNR for (int l = 0; l < NL; l++) {
+            rd[l] = vf_ld1r(lb + 4 * (o + l) + j);
+            sc[l] = MMSE ? vf_ld1r(lb + 4 * (o + NL + l) + j) : vf_dup(1.0f);
+            nv[l] = vf_ld1r(wb + 4 * (2 * NL * NR + l) + j);
+        }
+        for (int t = 0; t < S; t += 4) {
+            const size_t re = (g0 + j) * S + t;
+            vf yr[MAXR], yi[MAXR], xr[MAXL], xi[MAXL];
+            UNR for (int r = 0; r < NR; r++)
+                vf_ld2(yp[r] + 2 * re, &yr[r], &yi[r]);
+            matched(NR, NL, hr, hi, yr, yi, xr, xi);
+            ldl_solve(NL, lr, li, rd, xr, xi);
+            UNR for (int l = 0; l < NL; l++) {
+                if (MMSE) {
+                    xr[l] = vf_mul(xr[l], sc[l]);
+                    xi[l] = vf_mul(xi[l], sc[l]);
+                }
+                vf_st2(xp[l] + 2 * re, xr[l], xi[l]);
+                vf_st(np[l] + re, nv[l]);
+            }
+        }
+    }
+}
+
+AI void kern_grp_shared(const int NR, const int NL, const int MMSE, const struct kargs *a, int nblk)
+{
+    const int S = a->S, K = 2 * NL * NR + NL + 2 * NL * NR;
+    const int NAG = NL * NL, NLL = NL * (NL - 1) + NL + (MMSE ? NL : 0), NH = 2 * NR * NL;
+    const float *yp[MAXR];
+    float *xp[MAXL], *np[MAXL];
+    UNR for (int r = 0; r < NR; r++)
+        yp[r] = a->y[r];
+    UNR for (int l = 0; l < NL; l++) {
+        xp[l] = a->x[l];
+        np[l] = a->nv[l];
+    }
+    enum { CB = 16 };
+    float wbuf[CB * 4 * (4 * MAXL * MAXR + MAXL)];
+    float gbuf[CB * 4 * (MAXL * MAXL + MAXL * (MAXL - 1) + 2 * MAXL + 2 * MAXR * MAXL)];
+    float *lbuf = gbuf + 4 * CB * NAG, *hbuf = lbuf + 4 * CB * NLL;
+    for (int b0 = 0; b0 < nblk; b0 += CB) {
+        const int cb = nblk - b0 < CB ? nblk - b0 : CB;
+        int dp = 0, dx = 0;
+        if (a->gs_a && a->gs_b && cb >= a->gs_u) {   /* generated preparation */
+            struct kargs t = *a;
+            UNR for (int q = 0; q < NR * NL; q++)
+                t.h[q] = a->h[q] + 8 * (size_t)b0;
+            dp = cb - cb % a->gs_u;
+            a->gs_a(&t, dp, gbuf);
+            a->gs_b(&t, dp, gbuf, wbuf);
+        }
+        for (int b = dp; b < cb; b++)
+            grp_s_prep(NR, NL, MMSE, a, 4 * (size_t)(b0 + b), lbuf + 4 * NLL * b, hbuf + 4 * NH * b,
+                       wbuf + 4 * K * b);
+        if (a->gs_x && a->gs_m * 4 == S) {   /* generated apply */
+            struct kargs t = *a;
+            const size_t re = 4 * (size_t)b0 * S;
+            UNR for (int r = 0; r < NR; r++)
+                t.y[r] = yp[r] + 2 * re;
+            UNR for (int l = 0; l < NL; l++) {
+                t.x[l] = xp[l] + 2 * re;
+                t.nv[l] = np[l] + re;
+            }
+            a->gs_x(&t, cb, gbuf, wbuf);
+            dx = cb;
+        }
+        for (int b = dx; b < cb; b++)
+            grp_s_apply(NR, NL, MMSE, S, yp, xp, np, 4 * (size_t)(b0 + b), lbuf + 4 * NLL * b,
+                        hbuf + 4 * NH * b, wbuf + 4 * K * b);
+    }
+}
+
 AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
                  const struct kargs *a, int nblk)
 {
+    if (NL >= 3 && !IRC) {
+        kern_grp_shared(NR, NL, MMSE, a, nblk);
+        return;
+    }
     const int S = a->S, K = 2 * NL * NR + NL + 2 * NL * NR;   /* W, nvar, signed pairs */
     const float *yp[MAXR];
     float *xp[MAXL], *np[MAXL];
