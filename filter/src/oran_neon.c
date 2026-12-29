@@ -32,18 +32,15 @@ static const uint8_t ix14[48] = {
     6, 5, 4, 3, 2, 1, 0, 14, 13, 12, 11, 10, 9, 8, 22, 21,
     20, 19, 18, 17, 16, 30, 29, 28, 27, 26, 25, 24, 38, 37, 36, 35,
     25, 24, 38, 37, 36, 35, 34, 33, 32, 46, 45, 44, 43, 42, 41, 40 };
-/* unpacking: w=12, out register k: [b1 b0 b2 b1] per pair from stream 12k */
-static const uint8_t ux12[48] = {
-    1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10,
-    13, 12, 14, 13, 16, 15, 17, 16, 19, 18, 20, 19, 22, 21, 23, 22,
-    25, 24, 26, 25, 28, 27, 29, 28, 31, 30, 32, 31, 34, 33, 35, 34 };
-/* w=14: register k, lane l: stream bytes 14k + 7l + 6 .. + 0, then 0 */
-static const uint8_t ux14[48] = {
-    6, 5, 4, 3, 2, 1, 0, 255, 13, 12, 11, 10, 9, 8, 7, 255,
-    20, 19, 18, 17, 16, 15, 14, 255, 27, 26, 25, 24, 23, 22, 21, 255,
-    34, 33, 32, 31, 30, 29, 28, 255, 41, 40, 39, 38, 37, 36, 35, 255 };
-
-static const uint8_t ux9[16] = { 1, 0, 2, 1, 3, 2, 4, 3, 5, 4, 6, 5, 7, 6, 8, 7 };
+/* Unpacking reads each register's bytes with its own 16-byte load inside
+ * the PRB (no over-read): w = 9 at +0, +9, +11; w = 12 at +0, +12, +20;
+ * w = 14 at +0, +14, +26. Second table: the shifted index for the last. */
+static const uint8_t ux9[32] = { 1, 0, 2, 1, 3, 2, 4, 3, 5, 4, 6, 5, 7, 6, 8, 7,
+                                 8, 7, 9, 8, 10, 9, 11, 10, 12, 11, 13, 12, 14, 13, 15, 14 };
+static const uint8_t ux12[32] = { 1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10,
+                                  5, 4, 6, 5, 8, 7, 9, 8, 11, 10, 12, 11, 14, 13, 15, 14 };
+static const uint8_t ux14[32] = { 6, 5, 4, 3, 2, 1, 0, 255, 13, 12, 11, 10, 9, 8, 7, 255,
+                                  8, 7, 6, 5, 4, 3, 2, 255, 15, 14, 13, 12, 11, 10, 9, 255 };
 
 struct tabs {
     uint8x16_t p0, p1, p2;    /* pack TBL indices */
@@ -53,18 +50,18 @@ struct tabs {
 static inline struct tabs load_tabs(int w)
 {
     struct tabs t;
-    const uint8_t *p = w == 12 ? ix12 : ix14, *u = w == 12 ? ux12 : ux14;
+    const uint8_t *u = w == 9 ? ux9 : w == 12 ? ux12 : ux14;
+    t.u0 = vld1q_u8(u);
+    t.u1 = vld1q_u8(u + 16);
+    t.u2 = t.u1;
     if (w == 9) {
-        t.u0 = vld1q_u8(ux9);
-        t.p0 = t.p1 = t.p2 = t.u1 = t.u2 = t.u0;
+        t.p0 = t.p1 = t.p2 = t.u0;
         return t;
     }
+    const uint8_t *p = w == 12 ? ix12 : ix14;
     t.p0 = vld1q_u8(p);
     t.p1 = vld1q_u8(p + 16);
     t.p2 = vld1q_u8(p + 32);
-    t.u0 = vld1q_u8(u);
-    t.u1 = vld1q_u8(u + 16);
-    t.u2 = vld1q_u8(u + 32);
     return t;
 }
 
@@ -161,7 +158,7 @@ static inline int16x8_t unpack9(const uint8_t *p, uint8x16_t ix)
     return vreinterpretq_s16_u16(vandq_u16(vshlq_u16(v, sh), vdupq_n_u16(0xff80)));
 }
 
-/* Load 3w bytes (p must allow reading 48) -> 24 fields, each at the top of
+/* Load the 3w bytes at p (nothing beyond) -> 24 fields, each at the top of
  * its 16-bit lane (value << (16 - w), low bits zero). */
 static inline void unpack_top(const uint8_t *p, int16x8_t *a, int16x8_t *b, int16x8_t *c, int w,
                               const struct tabs *t)
@@ -183,21 +180,26 @@ static inline void unpack_top(const uint8_t *p, int16x8_t *a, int16x8_t *b, int1
     if (w == 9) {
         *a = unpack9(p, t->u0);
         *b = unpack9(p + 9, t->u0);
-        *c = unpack9(p + 18, t->u0);
+        *c = unpack9(p + 11, t->u1);
         return;
     }
-    uint8x16x3_t s = { { vld1q_u8(p), vld1q_u8(p + 16), vld1q_u8(p + 32) } };
-    uint8x16_t ix[3] = { t->u0, t->u1, t->u2 };
+    uint8x16_t s[3], ix[3] = { t->u0, t->u0, t->u1 };
     int16x8_t r[3];
     if (w == 12) {
         const int16x8_t sh = { 0, 4, 0, 4, 0, 4, 0, 4 };
+        s[0] = vld1q_u8(p);
+        s[1] = vld1q_u8(p + 12);
+        s[2] = vld1q_u8(p + 20);
         for (int k = 0; k < 3; k++) {
-            uint16x8_t v = vreinterpretq_u16_u8(vqtbl3q_u8(s, ix[k]));
+            uint16x8_t v = vreinterpretq_u16_u8(vqtbl1q_u8(s[k], ix[k]));
             r[k] = vreinterpretq_s16_u16(vandq_u16(vshlq_u16(v, sh), vdupq_n_u16(0xfff0)));
         }
     } else {                  /* 14 */
+        s[0] = vld1q_u8(p);
+        s[1] = vld1q_u8(p + 14);
+        s[2] = vld1q_u8(p + 26);
         for (int k = 0; k < 3; k++) {
-            uint64x2_t q = vreinterpretq_u64_u8(vqtbl3q_u8(s, ix[k]));
+            uint64x2_t q = vreinterpretq_u64_u8(vqtbl1q_u8(s[k], ix[k]));
             uint32x4_t l = vtrn1q_u32(vreinterpretq_u32_u64(vshrq_n_u64(q, 28)), vreinterpretq_u32_u64(q));
             uint16x8_t h = vtrn1q_u16(vreinterpretq_u16_u32(vshrq_n_u32(l, 14)), vreinterpretq_u16_u32(l));
             r[k] = vreinterpretq_s16_u16(vshlq_n_u16(h, 2));
@@ -362,17 +364,25 @@ static inline void bfp_d1(const uint8_t *in, int16_t *out, int w, const struct t
  * their udCompParam byte and go through a padded copy. */
 static size_t safe_prbs(size_t n, size_t pb)
 {
-    size_t k = (48 + pb) / pb;      /* PRBs that must be followed by enough bytes */
-    return n > k ? n - k : 0;
+    (void)pb;
+    return n;     /* unpack_top reads nothing past the PRB */
 }
 
+/* Four PRBs per iteration: the four unpacks, then the shifts and stores. */
 static inline __attribute__((always_inline)) void bfp_d_w(const uint8_t *in, int16_t *out, size_t n, int w)
 {
     struct tabs t = load_tabs(w);
     size_t pb = (size_t)(1 + 3 * w), se = safe_prbs(n, pb), p = 0;
-    for (; p + 2 <= se; p += 2) {
-        bfp_d1(in + pb * p, out + 24 * p, w, &t, 1);
-        bfp_d1(in + pb * (p + 1), out + 24 * (p + 1), w, &t, 1);
+    for (; p + 4 <= se; p += 4) {
+        int16x8_t v[12], sh[4];
+        for (int i = 0; i < 4; i++)
+            sh[i] = vdupq_n_s16((int16_t)((in[pb * (p + i)] & 15) - (16 - w)));
+        for (int i = 0; i < 4; i++)
+            unpack_top(in + pb * (p + i) + 1, &v[3 * i], &v[3 * i + 1], &v[3 * i + 2], w, &t);
+        for (int i = 0; i < 12; i++)
+            v[i] = vshlq_s16(v[i], sh[i / 3]);
+        for (int i = 0; i < 12; i++)
+            vst1q_s16(out + 24 * p + 8 * i, v[i]);
     }
     for (; p < n; p++)
         bfp_d1(in + pb * p, out + 24 * p, w, &t, p < se);
@@ -520,13 +530,40 @@ static inline void mulaw_d1(const uint8_t *in, int16_t *out, int w, const struct
     }
 }
 
+/* Two PRBs per iteration, phase by phase. */
 static inline __attribute__((always_inline)) void mulaw_d_w(const uint8_t *in, int16_t *out, size_t n, int w)
 {
     struct tabs t = load_tabs(w);
     size_t pb = (size_t)(1 + 3 * w), se = safe_prbs(n, pb), p = 0;
+    const uint16x8_t satA = vdupq_n_u16((uint16_t)(((1 << (w - 1)) - 1) << (16 - w)));
+    const uint16x8_t t1 = vdupq_n_u16(1 << 14), t2 = vdupq_n_u16((1 << 14) + (1 << 13));
+    const uint16x8_t k13 = vdupq_n_u16(1 << 13), k15 = vdupq_n_u16(1 << 15);
     for (; p + 2 <= se; p += 2) {
-        mulaw_d1(in + pb * p, out + 24 * p, w, &t, 1);
-        mulaw_d1(in + pb * (p + 1), out + 24 * (p + 1), w, &t, 1);
+        int16x8_t tv[6], rs[2], y[6];
+        uint16x8_t A[6], d1[6], d2[6], d3[6];
+        for (int i = 0; i < 2; i++)
+            rs[i] = vdupq_n_s16((int16_t)-(in[pb * (p + i)] & 15));
+        for (int i = 0; i < 2; i++)
+            unpack_top(in + pb * (p + i) + 1, &tv[3 * i], &tv[3 * i + 1], &tv[3 * i + 2], w, &t);
+        for (int k = 0; k < 6; k++)
+            A[k] = vreinterpretq_u16_s16(vqabsq_s16(tv[k]));
+        for (int k = 0; k < 6; k++)
+            A[k] = vminq_u16(A[k], satA);
+        for (int k = 0; k < 6; k++) {
+            d1[k] = vshrq_n_u16(A[k], 1);
+            d2[k] = vsubq_u16(A[k], k13);
+            d3[k] = vsubq_u16(vshlq_n_u16(A[k], 1), k15);
+        }
+        for (int k = 0; k < 6; k++)
+            d3[k] = vbslq_u16(vcleq_u16(A[k], t2), d2[k], d3[k]);
+        for (int k = 0; k < 6; k++)
+            d1[k] = vbslq_u16(vcleq_u16(A[k], t1), d1[k], d3[k]);
+        for (int k = 0; k < 6; k++) {
+            int16x8_t sg = vshrq_n_s16(tv[k], 15);
+            y[k] = vsubq_s16(veorq_s16(vreinterpretq_s16_u16(d1[k]), sg), sg);
+        }
+        for (int k = 0; k < 6; k++)
+            vst1q_s16(out + 24 * p + 8 * k, vshlq_s16(y[k], rs[k / 3]));
     }
     for (; p < n; p++)
         mulaw_d1(in + pb * p, out + 24 * p, w, &t, p < se);
