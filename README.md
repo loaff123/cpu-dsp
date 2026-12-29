@@ -55,8 +55,8 @@ each library's docs.
 | MIMO equalization 1x2 MRC (per RE; ArmRAL: solve only)* | 9.2 | 13.8 | 1.5x |
 | MIMO 2x2 MMSE per RE (ArmRAL: inverse + solve)* | 33.7 | 38.1 | 1.13x |
 | MIMO 2x4 MMSE per RE* | 45.7 | 50.1 | 1.10x |
-| MIMO 4x4 ZF / MMSE per RE (ArmRAL: no Gram matrix)* | 151 / 162 | 156 | 1.04x / **0.97x** |
-| MIMO 2x2 / 4x4 MMSE, one channel per 4 REs* | 22.3 / 92.3 | 18.8 / 66.8 | **0.84x / 0.72x** |
+| MIMO 4x4 ZF / MMSE per RE (ArmRAL: no Gram matrix)* | 144.8 / 156.2 | 156.4 | 1.08x / 1.00x |
+| MIMO 2x2 / 4x4 MMSE, one channel per 4 REs* | 19.7 / 80.6 | 18.8 / 66.8 | **0.95x / 0.83x** |
 | QPSK soft demap cs16 to int8 (per symbol) | 2.01 | 2.69 | 1.3x |
 | 16QAM / 64QAM / 256QAM soft demap, exact max-log (per symbol) | 5.07 / 8.96 / 12.1 | 4.07 / 5.44 / 7.45 | **0.80x / 0.61x / 0.62x** |
 | 16QAM / 64QAM / 256QAM soft demap, approximate mode (per symbol) | 3.68 / 5.11 / 5.97 | 4.07 / 5.44 / 7.45 | 1.1x / 1.06x / 1.25x |
@@ -89,9 +89,9 @@ Under the Neoverse-N1 model ArmRAL stays ahead only for 12-bit BFP
 decompression (9.2 against 10.1 cycles per PRB); see
 filter/docs/performance.md.
 
-Open item: when one channel matrix serves several REs, and for 4x4
-MMSE per RE, ArmRAL's matrix inverse plus solve is still slightly faster
-than the eq library's complete kernels (ArmRAL's figure excludes the Gram
+Open item: when one channel matrix serves 4 REs, ArmRAL's matrix
+inverse plus solve is still faster than the eq library's complete
+kernels (2x2 by about 5%, 4x4 by about 20%; 4x4 MMSE per RE is now level) (ArmRAL's figure excludes the Gram
 matrix and G = A^-1 H^H, so a complete ArmRAL receiver costs more than
 shown). The eq kernels, including the 4x4 Gram phase, are generated A55
 assembly with a second kernel set for out-of-order cores, chosen per
@@ -112,9 +112,13 @@ rate matching tests that encode ArmRAL's departure from TS 38.212 for
 limited buffers (cpu-dsp follows the standard). Decoder FER through the
 API is equal or better (LDPC about 0.2-0.3 dB). Geometric-mean speedup
 over ArmRAL across 55 cases: 1.21x on the A55 llvm-mca model, 1.16x on the
-silicon-measured A55 rules (#9): LDPC 9.6x, turbo 2.2x, FFT 3.1x, but
-small matrix inverses (0.4x), solve (0.5x) and polar decoding (0.66x)
-are still slower. Details in `compat/armral/docs/`.
+silicon-measured A55 rules (#9): LDPC 9.6x, turbo 2.2x, FFT 3.1x (geometric
+means from before the second matrix pass). After that pass, on the A55
+measured rules: Hermitian inverse 8x8 / 16x16 1.44x, general inverse 4x4
+1.05x, batched 4x4 inverses 1.09x, batched f32 mat-vec 1.48x, int16 GEMM
+1.14x; ArmRAL still leads on the single 4x4 Hermitian inverse (0.80x),
+pseudo-inverse (0.66x), solve (0.98x), cs16 FIR (0.93x) and polar
+decoding (0.66x). Details in `compat/armral/docs/performance.md`.
 
 Second open item: ArmRAL's 16-256QAM soft demapper is faster than the
 modem library's exact max-log default (about 1.6x at 64/256QAM on the A55,
