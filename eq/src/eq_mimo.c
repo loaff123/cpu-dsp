@@ -875,6 +875,8 @@ static const struct kset kset_a55 = {
 #undef EQ_KSX
     },
 };
+/* the LDR Q set has no grouped kernels of its own: it uses the A55 ones,
+ * which are faster than the C path on the out-of-order models as well */
 static const struct kset kset_lq = {
     {
 #define EQ_KRE(R, L, M, U, f) {R, L, M, U, f},
@@ -893,37 +895,37 @@ static const struct kset kset_lq = {
     },
     {
 #define EQ_KGA(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KGA
     },
     {
 #define EQ_KGB(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KGB
     },
     {
 #define EQ_KGC(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KGC
     },
     {
 #define EQ_KGX(R, L, S, f) {R, L, S, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KGX
     },
     {
 #define EQ_KSA(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KSA
     },
     {
 #define EQ_KSB(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KSB
     },
     {
 #define EQ_KSX(R, L, M, S, f) {R, L, M, S, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KSX
     },
 };
