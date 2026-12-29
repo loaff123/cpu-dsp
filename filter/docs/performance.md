@@ -249,9 +249,7 @@ bytes inside the PRB (no padded copy for the last PRBs, single-register
 TBLs) and run several PRBs per iteration; 12-bit compression uses one TBL
 per register with overlapping stores. Under the measured A55 rules this
 library is now ahead of ArmRAL on every fronthaul row; under the N1 model
-ArmRAL keeps 12-bit BFP (17.9 / 9.2 against 16.1 / 10.1 compress /
-decompress: compression is ours, decompression ArmRAL's) and ties 14-bit
-BFP compression. The 2/3 and 4/5 ratios gain least: their stream
+ArmRAL keeps only 12-bit BFP decompression (9.2 against 10.1). The 2/3 and 4/5 ratios gain least: their stream
 sub-filters (11 and 6 taps) are padded to 16 and 8.
 
 ## What was built, tried and rejected

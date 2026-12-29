@@ -85,9 +85,9 @@ CP; no IFFT) about 3.1M cycles as separate passes (about 1.8M fused,
 measured rules). ** Fronthaul rows: measured rules including the
 measured penalties of unaligned accesses (compressed PRBs are 1 + 3w
 bytes), from traced data addresses (filter/tools/filt_mca.py a55-hw-addr).
-Under the Neoverse-N1 model ArmRAL stays ahead for 12-bit BFP (17.9 / 9.2
-against 16.1 / 10.1 cycles per PRB compress / decompress) and 14-bit BFP
-compression (19.5 against 18.9 is a tie); see filter/docs/performance.md.
+Under the Neoverse-N1 model ArmRAL stays ahead only for 12-bit BFP
+decompression (9.2 against 10.1 cycles per PRB); see
+filter/docs/performance.md.
 
 Open item: when one channel matrix serves several REs, and for 4x4
 MMSE per RE, ArmRAL's matrix inverse plus solve is still slightly faster
