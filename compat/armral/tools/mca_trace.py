@@ -85,6 +85,9 @@ def classify(text):
         return [_Op('b', 1)], regs, []
     if mn in ('ins', 'dup', 'mov', 'fmov') and regs and regs[0][0] == 'v' and any(r[0] == 'x' for r in regs[1:]):
         return [_Op('i', 3)], rest, first
+    if mn in ('fdiv', 'fsqrt'):              # iterative divider (Cortex-A55 TRM)
+        dbl = bool(re.search(r'\bd\d+|\.2d', ops))
+        return [_Op('v' if q else 'a', (22 if dbl else 13) * (2 if q else 1))], rest, first
     if q:
         lat = 4 if mn.startswith(('f', 'scvtf', 'ucvtf', 'sqdm', 'sqrdm', 'mul', 'mla', 'mls', 'smull',
                                   'umull', 'smlal', 'umlal', 'smlsl', 'pmull', 'tbl')) else 3
