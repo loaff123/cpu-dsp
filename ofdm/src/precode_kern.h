@@ -12,6 +12,28 @@
 
 #if OFDM_NEON
 
+/* 128-bit loads. On the Cortex-A55 (measured, cpu-dsp issue #9) LDR Q
+ * holds the load pipe for two cycles with no ASIMD issue, while LDR D +
+ * LDR X + INS pair behind ASIMD ops; but GCC emits the three back to back
+ * instead of behind ASIMD ops, and the split form measured slower under
+ * HwMachine (cf32 4x4 32.7 vs 28.7 cycles/RE), so compiled kernels keep
+ * LDR Q. PRECODE_SPLIT_LOADS is left for experiments. */
+#ifdef PRECODE_SPLIT_LOADS
+static inline __attribute__((always_inline)) uint64x2_t ld_split(const void *p)
+{
+    uint64_t hi;
+    memcpy(&hi, (const uint8_t *)p + 8, 8);
+    __asm__("" : "+r"(hi));
+    uint64x1_t lo = vld1_u64((const uint64_t *)p);
+    return vsetq_lane_u64(hi, vcombine_u64(lo, vcreate_u64(0)), 1);
+}
+#define LDQF(p) vreinterpretq_f32_u64(ld_split(p))
+#define LDQS(p) vreinterpretq_s16_u64(ld_split(p))
+#else
+#define LDQF(p) vld1q_f32(p)
+#define LDQS(p) vld1q_s16(p)
+#endif
+
 /* W row p as weight vectors: lanes (wr0, wi0, wr1, wi1) for layers 0-1 and
  * (wr2, wi2, wr3, wi3) for layers 2-3. */
 #define WLO(w, p, L) vld1q_f32((const float *)((w) + (size_t)(p) * (((L) + 1) & ~1u)))
@@ -48,7 +70,7 @@ PK(group)(const float *const *x, float *const *y, const dsp_cf32_t *w, size_t n,
         float32x4_t xv[4][2], xs[4][2], acc[4][2];
         for (unsigned l = 0; l < L; l++)
             for (unsigned u = 0; u < U; u++) {
-                xv[l][u] = vld1q_f32(xp[l] + 2 * i + 4 * u);
+                xv[l][u] = LDQF(xp[l] + 2 * i + 4 * u);
                 xs[l][u] = vreinterpretq_f32_u32(veorq_u32(vreinterpretq_u32_f32(vrev64q_f32(xv[l][u])), sg));
             }
         for (unsigned q = 0; q < NP; q++)
@@ -65,6 +87,19 @@ PK(group)(const float *const *x, float *const *y, const dsp_cf32_t *w, size_t n,
     }
 }
 
+#ifdef PRECODE_ASM
+/* precode_a55_asm.S (tools/gen_precode_a55.py, scheduled with HwMachine):
+ * 4 ports, n2 steps of 2 REs, the same arithmetic as PK(group). */
+typedef void pc4_fn(const float *const *x, float *const *y, const float *w, long n2);
+pc4_fn ofdm_pc4_l1_a55, ofdm_pc4_l2_a55, ofdm_pc4_l3_a55, ofdm_pc4_l4_a55;
+pc4_fn ofdm_pc2_l1_a55, ofdm_pc2_l2_a55, ofdm_pc2_l3_a55, ofdm_pc2_l4_a55;
+typedef void pc16_fn(const int16_t *const *x, int16_t *const *y, const int16x8_t *w, long n4);
+pc16_fn ofdm_pc16_4_l1_a55, ofdm_pc16_4_l2_a55, ofdm_pc16_4_l3_a55, ofdm_pc16_4_l4_a55;
+pc16_fn ofdm_pc16_2_l1_a55, ofdm_pc16_2_l2_a55, ofdm_pc16_2_l3_a55, ofdm_pc16_2_l4_a55;
+static pc16_fn *const pc16_4[4] = {ofdm_pc16_4_l1_a55, ofdm_pc16_4_l2_a55, ofdm_pc16_4_l3_a55, ofdm_pc16_4_l4_a55};
+static pc16_fn *const pc16_2[4] = {ofdm_pc16_2_l1_a55, ofdm_pc16_2_l2_a55, ofdm_pc16_2_l3_a55, ofdm_pc16_2_l4_a55};
+#endif
+
 /* n multiple of 4 */
 static inline __attribute__((always_inline)) void
 PK(block)(const float *const *x, float *const *y, unsigned P, const dsp_cf32_t *w,
@@ -73,6 +108,13 @@ PK(block)(const float *const *x, float *const *y, unsigned P, const dsp_cf32_t *
     const unsigned S = (L + 1) & ~1u;           /* padded row stride */
     const unsigned U = L <= 2 ? 2 : 1;
     unsigned p = 0;
+#ifdef PRECODE_ASM
+    pc4_fn *f4 = L == 1 ? ofdm_pc4_l1_a55 : L == 2 ? ofdm_pc4_l2_a55 : L == 3 ? ofdm_pc4_l3_a55 : ofdm_pc4_l4_a55;
+    for (; p + 4 <= P; p += 4) f4(x, y + p, (const float *)(w + p * S), (long)(n / 2));
+    pc4_fn *f2 = L == 1 ? ofdm_pc2_l1_a55 : L == 2 ? ofdm_pc2_l2_a55 : L == 3 ? ofdm_pc2_l3_a55 : ofdm_pc2_l4_a55;
+    /* the 2-port kernels do 4 REs per iteration */
+    if (p + 2 <= P) { f2(x, y + p, (const float *)(w + p * S), (long)(n / 4)); p += 2; }
+#endif
     for (; p + 4 <= P; p += 4) PK(group)(x, y + p, w + p * S, n, L, 4, U);
     switch (P - p) {
     case 3: PK(group)(x, y + p, w + p * S, n, L, 3, U); break;
@@ -101,22 +143,29 @@ void PK(precode_cf32)(const float *const *x, unsigned L, float *const *y, unsign
 void PK(scale_cf32)(const float *x, float *y, dsp_cf32_t w, size_t n) OFDM_HIDDEN;
 void PK(scale_cf32)(const float *x, float *y, dsp_cf32_t w, size_t n)
 {
-    float32x4_t wr = vdupq_n_f32(w.re), wi = vdupq_n_f32(w.im);
+    /* w x = a x + B rev64(x), B = (-b, b, -b, b); 8 samples per step */
+    const float32x4_t a = vdupq_n_f32(w.re);
+    const float bb_[4] = {-w.im, w.im, -w.im, w.im};
+    const float32x4_t bv = vld1q_f32(bb_);
     size_t i = 0;
     for (; i + 8 <= n; i += 8) {
-        float32x4x2_t a = vld2q_f32(x + 2 * i), b = vld2q_f32(x + 2 * i + 8), o, q;
-        o.val[0] = vfmsq_f32(vmulq_f32(a.val[0], wr), a.val[1], wi);
-        o.val[1] = vfmaq_f32(vmulq_f32(a.val[1], wr), a.val[0], wi);
-        q.val[0] = vfmsq_f32(vmulq_f32(b.val[0], wr), b.val[1], wi);
-        q.val[1] = vfmaq_f32(vmulq_f32(b.val[1], wr), b.val[0], wi);
-        vst2q_f32(y + 2 * i, o);
-        vst2q_f32(y + 2 * i + 8, q);
+        float32x4_t x0 = LDQF(x + 2 * i), x1 = LDQF(x + 2 * i + 4);
+        float32x4_t x2 = LDQF(x + 2 * i + 8), x3 = LDQF(x + 2 * i + 12);
+        float32x4_t y0 = vfmaq_f32(vmulq_f32(x0, a), vrev64q_f32(x0), bv);
+        float32x4_t y1 = vfmaq_f32(vmulq_f32(x1, a), vrev64q_f32(x1), bv);
+        float32x4_t y2 = vfmaq_f32(vmulq_f32(x2, a), vrev64q_f32(x2), bv);
+        float32x4_t y3 = vfmaq_f32(vmulq_f32(x3, a), vrev64q_f32(x3), bv);
+        vst1q_f32(y + 2 * i, y0); vst1q_f32(y + 2 * i + 4, y1);
+        vst1q_f32(y + 2 * i + 8, y2); vst1q_f32(y + 2 * i + 12, y3);
     }
-    for (; i + 4 <= n; i += 4) {
-        float32x4x2_t a = vld2q_f32(x + 2 * i), o;
-        o.val[0] = vfmsq_f32(vmulq_f32(a.val[0], wr), a.val[1], wi);
-        o.val[1] = vfmaq_f32(vmulq_f32(a.val[1], wr), a.val[0], wi);
-        vst2q_f32(y + 2 * i, o);
+    for (; i + 2 <= n; i += 2) {
+        float32x4_t x0 = LDQF(x + 2 * i);
+        vst1q_f32(y + 2 * i, vfmaq_f32(vmulq_f32(x0, a), vrev64q_f32(x0), bv));
+    }
+    for (; i < n; i++) {               /* n is a multiple of 4 here; kept for safety */
+        float xr = x[2 * i], xi = x[2 * i + 1];
+        y[2 * i] = xr * w.re - xi * w.im;
+        y[2 * i + 1] = xi * w.re + xr * w.im;
     }
 }
 
@@ -127,48 +176,7 @@ void PK(scale_cf32)(const float *x, float *y, dsp_cf32_t w, size_t n)
     yi = vqrdmlahq_laneq_s16(yi, xi, wv, lr); yi = vqrdmlahq_laneq_s16(yi, xr, wv, li); \
 } while (0)
 
-/* Interleaved cs16: x = (r0, i0, r1, i1, ...) (4 REs per vector),
- *   w x = a x + b xs,  xs = (-i0, r0, -i1, r1, ...)  (-i saturated),
- * xs = REV32 then SQNEG + BSL on the re lanes, shared by all ports; then
- * two SQRDMLAH by lane per (port, layer) and 4 REs. Weights stay lanes
- * (4 registers for 4 ports), which leaves room for 4-8 accumulators. */
-static inline __attribute__((always_inline)) void
-PK(group16)(const int16_t *const *x, int16_t *const *y, const int16x8_t *wv, size_t n,
-            const unsigned L, const unsigned NP, const unsigned U)
-{
-    static const uint16_t ev_[8] = {0xffff, 0, 0xffff, 0, 0xffff, 0, 0xffff, 0};
-    const uint16x8_t ev = vld1q_u16(ev_);
-    int16x8_t wa[4];
-    for (unsigned q = 0; q < NP; q++) wa[q] = wv[q];
-    const int16_t *xp[4];
-    int16_t *yp[4];
-    for (unsigned l = 0; l < 4; l++) xp[l] = x[l < L ? l : 0];
-    for (unsigned q = 0; q < 4; q++) yp[q] = y[q < NP ? q : 0];
-    for (size_t i = 0; i < n; i += 4 * U) {
-        int16x8_t xv[4][2], xs[4][2], acc[4][2];
-        for (unsigned l = 0; l < L; l++)
-            for (unsigned u = 0; u < U; u++) {
-                xv[l][u] = vld1q_s16(xp[l] + 2 * i + 8 * u);
-                int16x8_t r = vrev32q_s16(xv[l][u]);
-                xs[l][u] = vbslq_s16(ev, vqnegq_s16(r), r);
-            }
-        for (unsigned q = 0; q < NP; q++)
-            for (unsigned u = 0; u < U; u++) {
-                int16x8_t t = vdupq_n_s16(0);
-                t = vqrdmlahq_laneq_s16(t, xv[0][u], wa[q], 0);
-                t = vqrdmlahq_laneq_s16(t, xs[0][u], wa[q], 1);
-                if (L > 1) { t = vqrdmlahq_laneq_s16(t, xv[1][u], wa[q], 2); t = vqrdmlahq_laneq_s16(t, xs[1][u], wa[q], 3); }
-                if (L > 2) { t = vqrdmlahq_laneq_s16(t, xv[2][u], wa[q], 4); t = vqrdmlahq_laneq_s16(t, xs[2][u], wa[q], 5); }
-                if (L > 3) { t = vqrdmlahq_laneq_s16(t, xv[3][u], wa[q], 6); t = vqrdmlahq_laneq_s16(t, xs[3][u], wa[q], 7); }
-                acc[q][u] = t;
-            }
-        for (unsigned q = 0; q < NP; q++)
-            for (unsigned u = 0; u < U; u++) vst1q_s16(yp[q] + 2 * i + 8 * u, acc[q][u]);
-    }
-}
-
-#ifdef PRECODE16_VECB
-/* Variant for out-of-order cores: w x = a x + B rev32(x) with the sign in
+/* The cs16 kernel: w x = a x + B rev32(x) with the sign in
  * a weight vector B = (-b, b, -b, b, ...) (-b saturated): one prep op per
  * layer instead of three, at the cost of P*L weight registers (spills
  * and in-order stalls on the A55, ~2x faster in the A78 model at 4x4).
@@ -195,7 +203,7 @@ PK(group16b)(const int16_t *const *x, int16_t *const *y, const int16x8_t *wv, si
     for (size_t i = 0; i < n; i += 4) {
         int16x8_t xv[4], xr[4];
         for (unsigned l = 0; l < L; l++) {
-            xv[l] = vld1q_s16(xp[l] + 2 * i);
+            xv[l] = LDQS(xp[l] + 2 * i);
             xr[l] = vrev32q_s16(xv[l]);
         }
         for (unsigned q = 0; q < NP; q++) {
@@ -208,7 +216,6 @@ PK(group16b)(const int16_t *const *x, int16_t *const *y, const int16x8_t *wv, si
         }
     }
 }
-#endif
 
 /* n multiple of 4 */
 static inline __attribute__((always_inline)) void
@@ -216,25 +223,33 @@ PK(block16)(const int16_t *const *x, int16_t *const *y, unsigned P, const int16x
             size_t n, const unsigned L)
 {
     unsigned p = 0;
-    /* n is a multiple of 8 when U = 2 (the caller splits the tail) */
-    const unsigned U = L <= 2 ? 2 : 1;
-#ifdef PRECODE16_VECB
-    if (L >= 3) {                       /* where the A78 model prefers it */
-        for (; p + 4 <= P; p += 4) PK(group16b)(x, y + p, wv + p, n, L, 4);
-        switch (P - p) {
-        case 3: PK(group16b)(x, y + p, wv + p, n, L, 3); break;
-        case 2: PK(group16b)(x, y + p, wv + p, n, L, 2); break;
-        case 1: PK(group16b)(x, y + p, wv + p, n, L, 1); break;
-        default: break;
+#ifdef PRECODE_ASM
+    if (P >= 2) {
+        /* precode_a55_asm.S: weights as WA[NP] then WB[NP][L] vectors */
+        int16x8_t wbuf[4 + 16];
+        for (; p + 2 <= P; ) {
+            unsigned np = P - p >= 4 ? 4 : 2;
+            for (unsigned q = 0; q < np; q++) {
+                wbuf[q] = wv[p + q];
+                int16_t bl[4] = {vgetq_lane_s16(wv[p + q], 1), vgetq_lane_s16(wv[p + q], 3),
+                                 vgetq_lane_s16(wv[p + q], 5), vgetq_lane_s16(wv[p + q], 7)};
+                for (unsigned l = 0; l < L; l++) {
+                    int16_t b = bl[l], nb = b == INT16_MIN ? INT16_MAX : (int16_t)-b;
+                    int16_t t[8] = {nb, b, nb, b, nb, b, nb, b};
+                    wbuf[np + q * L + l] = vld1q_s16(t);
+                }
+            }
+            pc16_fn *f = np == 4 ? pc16_4[L - 1] : pc16_2[L - 1];
+            f(x, y + p, wbuf, (long)(n / 4));
+            p += np;
         }
-        return;
     }
 #endif
-    for (; p + 4 <= P; p += 4) PK(group16)(x, y + p, wv + p, n, L, 4, U);
+    for (; p + 4 <= P; p += 4) PK(group16b)(x, y + p, wv + p, n, L, 4);
     switch (P - p) {
-    case 3: PK(group16)(x, y + p, wv + p, n, L, 3, U); break;
-    case 2: PK(group16)(x, y + p, wv + p, n, L, 2, U); break;
-    case 1: PK(group16)(x, y + p, wv + p, n, L, 1, U); break;
+    case 3: PK(group16b)(x, y + p, wv + p, n, L, 3); break;
+    case 2: PK(group16b)(x, y + p, wv + p, n, L, 2); break;
+    case 1: PK(group16b)(x, y + p, wv + p, n, L, 1); break;
     default: break;
     }
 }

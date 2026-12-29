@@ -138,10 +138,20 @@ static void test_precode_cs16(void)
         for (unsigned P = L; P <= 8; P++) {
             size_t n = 1 + rnd() % 500;
             dsp_cs16_t w[32], *x[4], *y[8];
-            for (unsigned k = 0; k < P * L; k++) { w[k].re = (int16_t)(rnd() % 16384) - 8192; w[k].im = (int16_t)(rnd() % 16384) - 8192; }
+            /* every other configuration uses full-scale values incl. -32768
+             * (saturation and the sat(-b) edge must match the reference) */
+            int full = (L + P) & 1;
+            static const int16_t edge[6] = {-32768, 32767, -32767, 0, 1, -1};
+            for (unsigned k = 0; k < P * L; k++) {
+                w[k].re = full ? (rnd() & 3 ? (int16_t)rnd() : edge[rnd() % 6]) : (int16_t)(rnd() % 16384) - 8192;
+                w[k].im = full ? (rnd() & 3 ? (int16_t)rnd() : edge[rnd() % 6]) : (int16_t)(rnd() % 16384) - 8192;
+            }
             for (unsigned l = 0; l < L; l++) {
                 x[l] = malloc(n * sizeof *x[l]);
-                for (size_t i = 0; i < n; i++) { x[l][i].re = (int16_t)(rnd() % 16000) - 8000; x[l][i].im = (int16_t)(rnd() % 16000) - 8000; }
+                for (size_t i = 0; i < n; i++) {
+                    x[l][i].re = full ? (rnd() & 7 ? (int16_t)rnd() : edge[rnd() % 6]) : (int16_t)(rnd() % 16000) - 8000;
+                    x[l][i].im = full ? (rnd() & 7 ? (int16_t)rnd() : edge[rnd() % 6]) : (int16_t)(rnd() % 16000) - 8000;
+                }
             }
             for (unsigned p = 0; p < P; p++) y[p] = malloc(n * sizeof *y[p]);
             dsp_ofdm_precode_cs16((const dsp_cs16_t *const *)x, L, y, P, w, n, 0);
@@ -153,8 +163,8 @@ static void test_precode_cs16(void)
                     double dr = 0, di = 0;
                     for (unsigned l = 0; l < L; l++) {
                         dsp_cs16_t a = x[l][i], c = w[p * L + l];
-                        int16_t ni = a.im == INT16_MIN ? INT16_MAX : (int16_t)-a.im;
-                        yr = rdmlah(yr, a.re, c.re, 0); yr = rdmlah(yr, ni, c.im, 0);
+                        int16_t nb = c.im == INT16_MIN ? INT16_MAX : (int16_t)-c.im;
+                        yr = rdmlah(yr, a.re, c.re, 0); yr = rdmlah(yr, a.im, nb, 0);
                         yi = rdmlah(yi, a.im, c.re, 0); yi = rdmlah(yi, a.re, c.im, 0);
                         dr += (a.re * (double)c.re - a.im * (double)c.im) / 32768.0;
                         di += (a.im * (double)c.re + a.re * (double)c.im) / 32768.0;
@@ -164,12 +174,12 @@ static void test_precode_cs16(void)
                     if (e > emax) emax = e;
                 }
             CHECK(exact, "precode cs16 L=%u P=%u not bit-exact to the SQRDMLAH reference", L, P);
-            CHECK(emax <= 2.0 * L, "precode cs16 L=%u P=%u error %g LSB", L, P, emax);
+            if (!full) CHECK(emax <= 2.0 * L, "precode cs16 L=%u P=%u error %g LSB", L, P, emax);
             for (unsigned l = 0; l < L; l++) free(x[l]);
             for (unsigned p = 0; p < P; p++) free(y[p]);
             cnt++;
         }
-    printf("precode cs16: %d configurations bit-exact, within 2L LSB of double\n", cnt);
+    printf("precode cs16: %d configurations bit-exact (half of them full scale incl. -32768), within 2L LSB of double when not saturating\n", cnt);
 }
 
 int main(void)
