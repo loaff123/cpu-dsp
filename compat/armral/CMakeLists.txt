@@ -24,6 +24,10 @@ set(ARMRAL_COMPAT_REF_CXX_LINK "" CACHE STRING
 set(_ac ${CMAKE_CURRENT_SOURCE_DIR})
 set(ARMRAL_COMPAT_SOURCES
   src/common.c src/crc.c src/ldpc.c src/polar.c src/turbo.c src/tbcc.c src/vec.c src/matmul.c src/matinv.c src/solve.c src/svd.c src/lowphy.c src/fir.c src/compress.c src/fft.c)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  enable_language(ASM)
+  list(APPEND ARMRAL_COMPAT_SOURCES src/matinv_a55.S)   # tools/gen_matinv_a55.py
+endif()
 
 # Sibling cpu-dsp libraries back the FFT, FIR and fronthaul wrappers when
 # present (fft/, filter/); otherwise the compat layer's own code is used.

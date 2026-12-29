@@ -347,6 +347,12 @@ armral_status armral_cmplx_hermitian_mat_inverse_f16(uint32_t size, const armral
 }
 
 /* ---- batches: element e of matrix b at src[e * nm + b], or ps[e][b] ---- */
+#if AC_NEON && defined(__aarch64__)
+/* four 4x4 inverses, one per lane (src/matinv_a55.S, generated) */
+void ac_inv4x4_x4_a55(const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst, long stride);
+void ac_inv4x4h_x4_a55(const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst, long stride);
+#endif
+
 static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t *src,
                            armral_cmplx_f32_t *dst, const armral_cmplx_f32_t **ps,
                            armral_cmplx_f32_t **pd, int herm)
@@ -357,6 +363,14 @@ static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t 
 #define SRC(e, b) (ps ? ps[e][b] : src[(size_t)(e) * nm + (b)])
 #define DST(e, b) (*(pd ? &pd[e][b] : &dst[(size_t)(e) * nm + (b)]))
     uint32_t b = 0;
+#if AC_NEON && defined(__aarch64__)
+    if (size == 4 && !ps && !pd) {
+        void (*k)(const armral_cmplx_f32_t *, armral_cmplx_f32_t *, long) =
+            herm ? ac_inv4x4h_x4_a55 : ac_inv4x4_x4_a55;
+        for (; b + 4 <= nm; b += 4)
+            k(src + b, dst + b, (long)nm * 8);
+    }
+#endif
     for (; b + 4 <= nm; b += 4) {
         cv a[16], o[16];
 #if AC_NEON
@@ -396,7 +410,6 @@ static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t 
         for (uint32_t e = 0; e < ne; e++)
             DST(e, b) = o[e];
     }
-    (void)herm;                          /* closed forms keep Hermitian inputs Hermitian to rounding */
 #undef SRC
 #undef DST
     return ARMRAL_SUCCESS;
