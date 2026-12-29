@@ -208,6 +208,36 @@ static inline void unpack_top(const uint8_t *p, int16x8_t *a, int16x8_t *b, int1
     *c = r[2];
 }
 
+/* 14 bits, 8 values -> 14 bytes (16 written; the last 2 are overwritten
+ * later or must lie inside the buffer). Groups of 4 values v0..v3 give the
+ * bytes v0<<2 (high, low), v1<<4, v2<<6, v3<<8 with the low bits of bytes
+ * 1, 3, 5 taken from v1>>12, v2>>10, v3>>8: two USHL, two TBL, one BSL. The
+ * shifts take the BFP exponent too (x >> e << k = x << (k - e) in the bits
+ * kept: e <= 2 at 14 bits). */
+static const uint8_t p14a[16] = { 1, 0, 3, 2, 5, 4, 7, 9, 8, 11, 10, 13, 12, 15, 255, 255 };
+static const uint8_t p14b[16] = { 255, 2, 255, 4, 255, 6, 255, 255, 10, 255, 12, 255, 14, 255, 255, 255 };
+static const uint8_t p14m[16] = { 0xff, 0xfc, 0xff, 0xf0, 0xff, 0xc0, 0xff, 0xff, 0xfc, 0xff, 0xf0, 0xff, 0xc0, 0xff, 0, 0 };
+
+struct p14 {
+    uint8x16_t ia, ib, m;
+    int16x8_t sl, sr;
+};
+
+static inline struct p14 load_p14(void)
+{
+    struct p14 t = { vld1q_u8(p14a), vld1q_u8(p14b), vld1q_u8(p14m),
+                     { 2, 4, 6, 8, 2, 4, 6, 8 }, { 0, -12, -10, -8, 0, -12, -10, -8 } };
+    return t;
+}
+
+/* ne: -exponent in every lane (0 for mu-law) */
+static inline uint8x16_t pack14_reg(int16x8_t x, int16x8_t ne, const struct p14 *t)
+{
+    uint8x16_t l = vreinterpretq_u8_u16(vshlq_u16(vreinterpretq_u16_s16(x), vaddq_s16(t->sl, ne)));
+    uint8x16_t r = vreinterpretq_u8_u16(vshlq_u16(vreinterpretq_u16_s16(x), vaddq_s16(t->sr, ne)));
+    return vbslq_u8(t->m, vqtbl1q_u8(l, t->ia), vqtbl1q_u8(r, t->ib));
+}
+
 /* ---- BFP ---- */
 
 static inline void bfp_c1(const int16_t *in, uint8_t *out, int w, const struct tabs *t)
@@ -228,6 +258,34 @@ static inline __attribute__((always_inline)) void bfp_c_w(const int16_t *in, uin
     struct tabs t = load_tabs(w);
     size_t pb = (size_t)(1 + 3 * w), p = 0;
     const int16x8_t base = vdupq_n_s16((int16_t)(w - 16)), zero = vdupq_n_s16(0);
+    if (w == 14) {
+        /* the last 16-byte store of a PRB runs 2 bytes into the next one,
+         * which is written afterwards; the final PRBs use pack_store */
+        struct p14 q = load_p14();
+        for (; p + 4 < n; p += 4) {
+            int16x8_t x[12], ne[4];
+            for (int i = 0; i < 12; i++)
+                x[i] = vld1q_s16(in + 24 * p + 8 * i);
+            for (int i = 0; i < 4; i++) {
+                int16x8_t m = vminq_s16(vminq_s16(vclsq_s16(x[3 * i]), vclsq_s16(x[3 * i + 1])),
+                                        vclsq_s16(x[3 * i + 2]));
+                ne[i] = vminq_s16(vaddq_s16(vdupq_n_s16(vminvq_s16(m)), base), zero);
+            }
+            uint8x16_t y[12];
+            for (int i = 0; i < 12; i++)
+                y[i] = pack14_reg(x[i], ne[i / 3], &q);
+            for (int i = 0; i < 4; i++) {
+                uint8_t *o = out + pb * (p + i);
+                vst1q_lane_u8(o, vreinterpretq_u8_s16(vnegq_s16(ne[i])), 0);
+                vst1q_u8(o + 1, y[3 * i]);
+                vst1q_u8(o + 15, y[3 * i + 1]);
+                vst1q_u8(o + 29, y[3 * i + 2]);
+            }
+        }
+        for (; p < n; p++)
+            bfp_c1(in + 24 * p, out + pb * p, w, &t);
+        return;
+    }
     for (; p + 4 <= n; p += 4) {
         int16x8_t a[4], b[4], c[4], m[4], ne[4];
         for (int i = 0; i < 4; i++) {
@@ -374,7 +432,9 @@ static inline __attribute__((always_inline)) void mulaw_c_w(const int16_t *in, u
     const uint16x8_t sat = vdupq_n_u16((uint16_t)((1 << (w - 1)) - 1));
     const int16x8_t one = vdupq_n_s16(1), cap = vdupq_n_s16((int16_t)(w - 1));
     const uint16x8_t no2 = vdupq_n_u16((uint16_t)-(1 << (w - 3)));
-    for (; p + 2 <= n; p += 2) {
+    struct p14 q = load_p14();
+    const int16x8_t zero14 = vdupq_n_s16(0);
+    for (; p + 2 + (w == 14) <= n; p += 2) {
         int16x8_t x[6], y[6], vs[2];
         uint16x8_t a[6], v[6], c1[6], c2[6], c3[6];
         for (int i = 0; i < 6; i++)
@@ -384,7 +444,6 @@ static inline __attribute__((always_inline)) void mulaw_c_w(const int16_t *in, u
         for (int k = 0; k < 2; k++) {
             uint16x8_t mx = vdupq_n_u16(vmaxvq_u16(vmaxq_u16(vmaxq_u16(a[3 * k], a[3 * k + 1]), a[3 * k + 2])));
             vs[k] = vminq_s16(vsubq_s16(vreinterpretq_s16_u16(vclzq_u16(mx)), one), cap);
-            vst1q_lane_u8(out + pb * (p + k), vreinterpretq_u8_s16(vs[k]), 0);
         }
         for (int i = 0; i < 6; i++)
             v[i] = vshlq_u16(a[i], vs[i / 3]);
@@ -405,8 +464,15 @@ static inline __attribute__((always_inline)) void mulaw_c_w(const int16_t *in, u
             int16x8_t sg = vshrq_n_s16(x[i], 15);
             y[i] = vsubq_s16(veorq_s16(vreinterpretq_s16_u16(c1[i]), sg), sg);
         }
-        pack_store(out + pb * p + 1, y[0], y[1], y[2], w, &t);
-        pack_store(out + pb * (p + 1) + 1, y[3], y[4], y[5], w, &t);
+        if (w == 14) {        /* 2-byte overrun into the next PRB, see bfp_c_w */
+            for (int i = 0; i < 6; i++)
+                vst1q_u8(out + pb * (p + i / 3) + 1 + 14 * (i % 3), pack14_reg(y[i], zero14, &q));
+        } else {
+            pack_store(out + pb * p + 1, y[0], y[1], y[2], w, &t);
+            pack_store(out + pb * (p + 1) + 1, y[3], y[4], y[5], w, &t);
+        }
+        for (int k = 0; k < 2; k++)   /* after the packs: the 14-bit overrun */
+            vst1q_lane_u8(out + pb * (p + k), vreinterpretq_u8_s16(vs[k]), 0);
     }
     for (; p < n; p++)
         mulaw_c1(in + 24 * p, out + pb * p, w, &t);
@@ -432,24 +498,23 @@ static inline void mulaw_d1(const uint8_t *in, int16_t *out, int w, const struct
         memcpy(tmp, src, (size_t)(3 * w));
         src = tmp;
     }
-    const int16x8_t down = vdupq_n_s16((int16_t)-(16 - w));
-    const int16x8_t l1 = vdupq_n_s16((int16_t)(15 - w)), l2 = vdupq_n_s16((int16_t)(16 - w)),
-                    l3 = vdupq_n_s16((int16_t)(17 - w));
-    const uint16x8_t sat = vdupq_n_u16((uint16_t)((1 << (w - 1)) - 1));
-    const uint16x8_t t1 = vdupq_n_u16((uint16_t)(1 << (w - 2)));
-    const uint16x8_t t2 = vdupq_n_u16((uint16_t)((1 << (w - 2)) + (1 << (w - 3))));
+    /* on the field at the top of its lane, A = |c| << (16 - w): the three
+     * segments are A >> 1, A - 2^13 and (A << 1) - 2^15, the thresholds 2^14
+     * and 2^14 + 2^13; SQABS of -2^15 saturates, the UMIN brings it to the
+     * annex's 2^(w-1) - 1 */
+    const uint16x8_t satA = vdupq_n_u16((uint16_t)(((1 << (w - 1)) - 1) << (16 - w)));
+    const uint16x8_t t1 = vdupq_n_u16(1 << 14), t2 = vdupq_n_u16((1 << 14) + (1 << 13));
     const uint16x8_t k13 = vdupq_n_u16(1 << 13), k15 = vdupq_n_u16(1 << 15);
     int16x8_t tv[3];
     unpack_top(src, &tv[0], &tv[1], &tv[2], w, t);
     int16x8_t rs = vdupq_n_s16((int16_t)-(in[0] & 15));
     for (int k = 0; k < 3; k++) {
-        int16x8_t c = vshlq_s16(tv[k], down);              /* sign-extended field */
-        uint16x8_t v = vminq_u16(vreinterpretq_u16_s16(vabsq_s16(c)), sat);
-        uint16x8_t d1 = vshlq_u16(v, l1);
-        uint16x8_t d2 = vsubq_u16(vshlq_u16(v, l2), k13);
-        uint16x8_t d3 = vsubq_u16(vshlq_u16(v, l3), k15);
-        uint16x8_t r = vbslq_u16(vcleq_u16(v, t1), d1, vbslq_u16(vcleq_u16(v, t2), d2, d3));
-        int16x8_t sg = vshrq_n_s16(c, 15);
+        uint16x8_t A = vminq_u16(vreinterpretq_u16_s16(vqabsq_s16(tv[k])), satA);
+        uint16x8_t d1 = vshrq_n_u16(A, 1);
+        uint16x8_t d2 = vsubq_u16(A, k13);
+        uint16x8_t d3 = vsubq_u16(vshlq_n_u16(A, 1), k15);
+        uint16x8_t r = vbslq_u16(vcleq_u16(A, t1), d1, vbslq_u16(vcleq_u16(A, t2), d2, d3));
+        int16x8_t sg = vshrq_n_s16(tv[k], 15);
         int16x8_t y = vsubq_s16(veorq_s16(vreinterpretq_s16_u16(r), sg), sg);
         vst1q_s16(out + 8 * k, vshlq_s16(y, rs));
     }

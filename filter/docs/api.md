@@ -67,14 +67,17 @@ big and LITTLE cores stays correct; the choice only affects speed, and it
 costs nothing per call (one field in the object). Stateless functions
 (conversions, fronthaul, corrections) have one kernel.
 
-In this release the two variants run the same code: for each kernel the
-A55-scheduled version (the generated FIR core, the phase-ordered fronthaul
-loops) was measured under the llvm-mca Cortex-A78 and Neoverse-N1 models
-and was no slower than the alternatives tried (compiled intrinsics, LD2
-windows, LDP Q loads), so a separate A78 path would only add code. The
-selection is kept in the API and the objects so that a variant can be
-added without an interface change; docs/performance.md lists what was
-compared.
+What differs: the FIR core behind the FIR filters (16 taps or more), the
+half-band decimators and interpolators and the RRC RX filter. The A55
+variant runs generated assembly scheduled with the issue rules measured on
+a Cortex-A55 (issue #9: LDR Q blocks ASIMD issue for two cycles, so
+16-byte loads are LDR D + LDR X + INS, which pair with the FMLAs); the A78
+variant runs the compiled intrinsics with LDR Q, which an out-of-order
+core with two load pipes handles better (Neoverse-N1 model: 0.28 against
+0.45 cycles per output and tap for the split loads). The other kernels
+were measured under both models and one version was best or within a few
+percent on both, so they are shared; docs/performance.md lists the
+comparisons.
 
 ## Numeric conventions
 

@@ -37,6 +37,19 @@ static void dc_seg_cf32(const float *in, float *out, size_t c, float dr, float d
     float ar = 0, ai = 0;
 #if FILT_NEON
     float32x4_t d = { dr, di, dr, di }, acc = vdupq_n_f32(0);
+    float32x4_t ac[4] = { acc, acc, acc, acc };
+    for (; i + 16 <= c; i += 16) {      /* 8 vectors, phase by phase, 4 sums */
+        float32x4_t x[8], y[8];
+        for (int k = 0; k < 8; k++)
+            x[k] = filt_ld128(in + 2 * i + 4 * k);
+        for (int k = 0; k < 8; k++)
+            y[k] = vsubq_f32(x[k], d);
+        for (int k = 0; k < 8; k++)
+            ac[k & 3] = vaddq_f32(ac[k & 3], x[k]);
+        for (int k = 0; k < 8; k++)
+            vst1q_f32(out + 2 * i + 4 * k, y[k]);
+    }
+    acc = vaddq_f32(vaddq_f32(ac[0], ac[1]), vaddq_f32(ac[2], ac[3]));
     for (; i + 2 <= c; i += 2) {
         float32x4_t x = vld1q_f32(in + 2 * i);
         acc = vaddq_f32(acc, x);
@@ -225,6 +238,19 @@ void dsp_filt_iq_corr_cf32(const float w[2], const float *in, float *out, size_t
     size_t i = 0;
 #if FILT_NEON
     float32x4_t a = { 1 + wr, 1 - wr, 1 + wr, 1 - wr }, b = vdupq_n_f32(wi);
+    for (; i + 16 <= n; i += 16) {      /* 8 vectors, phase by phase */
+        float32x4_t x[8], y[8];
+        for (int k = 0; k < 8; k++)
+            x[k] = filt_ld128(in + 2 * i + 4 * k);
+        for (int k = 0; k < 8; k++)
+            y[k] = vmulq_f32(x[k], a);
+        for (int k = 0; k < 8; k++)
+            x[k] = vrev64q_f32(x[k]);
+        for (int k = 0; k < 8; k++)
+            y[k] = vfmaq_f32(y[k], x[k], b);
+        for (int k = 0; k < 8; k++)
+            vst1q_f32(out + 2 * i + 4 * k, y[k]);
+    }
     for (; i + 2 <= n; i += 2) {
         float32x4_t x = vld1q_f32(in + 2 * i);
         vst1q_f32(out + 2 * i, vfmaq_f32(vmulq_f32(x, a), vrev64q_f32(x), b));

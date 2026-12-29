@@ -17,6 +17,17 @@
 #endif
 #include <string.h>
 
+#if FILT_NEON
+/* Plain 16-byte load. Splitting it into LDR D + LDR X + INS (which pairs
+ * with ASIMD ops on the A55, where LDR Q blocks ASIMD issue for two cycles)
+ * needs an opaque GPR load to stop GCC from fusing the halves again, and
+ * that costs more in scheduling freedom than it saves in these short
+ * loops (a55-hw model, docs/performance.md); only the generated FIR core
+ * splits its loads. */
+static inline float32x4_t filt_ld128(const float *p) { return vld1q_f32(p); }
+static inline int16x8_t filt_ld128s(const int16_t *p) { return vld1q_s16(p); }
+#endif
+
 /* Copy n floats. glibc's memcpy uses LDP Q, which the Cortex-A55 issues as
  * 6 load cycles; plain LDR/STR Q pairs run at one 16-byte load per cycle. */
 static inline void filt_copy(float *d, const float *s, size_t n)
