@@ -18,6 +18,7 @@
  * H' = C^-1 H, then the white-noise algorithm runs with s2 = 1.
  */
 #include <math.h>
+#include <stdio.h>
 #include <stddef.h>
 #include <string.h>
 #include "dsp/eq.h"
@@ -724,9 +725,8 @@ AI void kern_grp_shared(const int NR, const int NL, const int MMSE, const struct
 AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
                  const struct kargs *a, int nblk)
 {
-    /* 3-4 layers: shared factors with 4 REs per group (or without generated
-     * W kernels); with more REs per group forming W pays */
-    if (NL >= 3 && !IRC && (a->S == 4 || !a->gw_b)) {
+    /* 3-4 layers: shared factors (one solve per RE vector) instead of W */
+    if (NL >= 3 && !IRC) {
         kern_grp_shared(NR, NL, MMSE, a, nblk);
         return;
     }

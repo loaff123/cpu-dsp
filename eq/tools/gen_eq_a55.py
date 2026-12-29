@@ -1415,10 +1415,16 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None, m=1):
     if phase in ('GAH', 'GS', 'GB1', 'GB2'):
         # regions of the grouped buffer: Gram (x2), L after it, H planes after L
         nag, nll = len(gram_keys(NL)), len(gl_keys(NL, MMSE))
+        def addr(reg, imm):   # ADD takes a 12-bit immediate (optionally << 12)
+            if imm < 4096 or (imm % 4096 == 0 and imm >> 12 < 4096):
+                L.append('\tadd\t%s, x2, #%d' % (reg, imm))
+            else:
+                L.append('\tmov\tx16, #%d' % imm)
+                L.append('\tadd\t%s, x2, x16' % reg)
         if 'L' in fixed:
-            L.append('\tadd\t%s, x2, #%d' % (fixed['L'], 16 * CB * nag))
+            addr(fixed['L'], 16 * CB * nag)
         if 'P' in fixed:
-            L.append('\tadd\t%s, x2, #%d' % (fixed['P'], 16 * CB * (nag + nll)))
+            addr(fixed['P'], 16 * CB * (nag + nll))
     elif 'L' in fixed:   # B1 -> B2 region after the chunk's inputs
         L.append('\tadd\t%s, x2, #%d' % (fixed['L'], 16 * CHV * len(phase_keys(NL))))
     for r, off in loads:
