@@ -16,6 +16,11 @@ a55-hw: the same stream under the Cortex-A55 issue rules measured on
 silicon (tools/a55sched.py HwMachine through the sort library's
 tools/hw_a55.py; latencies from llvm-mca's cortex-a55 table where
 a55sched has none; accesses assumed naturally aligned).
+a55-hw-addr: a55-hw with the measured penalties of unaligned accesses
+(issue #9: LDR Q not 8-byte aligned +2 cycles, 64-bit loads not 8-byte
+aligned +1, STR Q not 16-byte aligned +1; smaller and other accesses +1
+when not naturally aligned, an assumption). The addresses come from a
+second qemu run with register logging (-d cpu), so this column is slower.
 
 Prints the dynamic instruction count and the cycles per CPU model, and,
 with --div N, cycles / N (per sample, per PRB, ...).
@@ -101,6 +106,109 @@ def trace(binary, args):
     return [ins[pc] for pc in seq if pc in ins]
 
 
+def trace_addr(binary, args):
+    """PCs and effective data addresses (None for non-memory instructions)
+    between the two marker calls, from qemu's per-instruction register log."""
+    ins, marker, owner = disasm(binary)
+    seq = []
+    memre = re.compile(r'\[\s*(x\d+|sp)\s*(?:,\s*#(-?\w+))?\s*(?:,\s*([xw])(\d+)(?:,\s*(lsl|sxtw|uxtw)(?:\s*#(\d+))?)?)?\s*\](!?)')
+    with tempfile.TemporaryDirectory(dir=os.environ.get('MCA_TMP')) as td:
+        fifo = os.path.join(td, 'q.fifo')
+        os.mkfifo(fifo)
+        q = subprocess.Popen(['qemu-aarch64', '-cpu', 'cortex-a55', '-one-insn-per-tb',
+                              '-d', 'cpu,nochain', '-D', fifo, binary] + args,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        state, seen, regs, pc = 0, 0, {}, None
+
+        def flush():
+            if pc is None or pc not in ins:
+                return
+            m = memre.search(ins[pc])
+            addr = None
+            if m:
+                b = m.group(1)
+                base = regs.get('SP' if b == 'sp' else 'X%02d' % int(b[1:]), 0)
+                addr = base
+                if m.group(2) and m.group(7) == '!' or m.group(2) and '], #' not in ins[pc]:
+                    addr = base + int(m.group(2), 0)
+                if m.group(3):
+                    v = regs.get('X%02d' % int(m.group(4)), 0)
+                    if m.group(3) == 'w':
+                        v &= 0xffffffff
+                        if m.group(5) == 'sxtw' and v & 0x80000000:
+                            v -= 1 << 32
+                    addr = base + (v << int(m.group(6) or 0))
+            seq.append((pc, addr))
+
+        with open(fifo, errors='replace') as f:
+            for line in f:
+                if line.startswith(' PC='):
+                    if state:
+                        flush()
+                    pc = int(line[4:20], 16)
+                    if pc == marker:
+                        seen += 1
+                        if seen == 1:
+                            state = 1
+                            pc = None
+                            continue
+                        pc = None
+                        break
+                    if not state:
+                        continue
+                    regs = {}
+                if state:
+                    for tok in re.findall(r'(X\d\d|SP)=([0-9a-f]+)', line):
+                        regs[tok[0]] = int(tok[1], 16)
+        q.kill()
+        q.wait()
+    return [(ins[p], a) for p, a in seq if p in ins]
+
+
+def hw_addr(pairs):
+    """HwMachine cycles with the measured unaligned-access penalties."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, os.path.join(here, '..', '..', 'sort', 'tools'))
+    import a55sched
+    import hw_a55
+    body = [b for b, _ in pairs]
+    lats = mca_lat(body)
+    if not lats:
+        return None
+    m = a55sched.HwMachine()
+    for (ln, addr), lat in zip(pairs, lats):
+        parts = ln.strip().split(None, 1)
+        if not parts:
+            continue
+        mn, ops = parts[0], parts[1] if len(parts) > 1 else ''
+        k, dst, src = hw_a55.classify(mn, ops)
+        if mn in a55sched.VEC:
+            lat = a55sched.VEC[mn][0]
+        nq = 1
+        mm = re.search(r'\[\s*(x\d+|sp)\b', ops)
+        head = ops[:mm.start()] if mm else ''
+        if k in 'LS' and mm and re.search(r'\bq\d+\b|\.(16b|8h|4s|2d)', head):
+            nq = max(1, len(hw_a55.regs(head)) if k == 'L' else len([r for r in hw_a55.regs(head) if r.startswith('v')]))
+        size = 16 if re.search(r'\bq\d+\b|\.(16b|8h|4s|2d)', head) else \
+            8 if re.search(r'\b[dx]\d+\b|\.(8b|4h|2s|1d)', head) else \
+            4 if re.search(r'\b[sw]\d+\b', head) else 2 if re.search(r'\bh\d+\b', head) else 1
+        if mn.startswith(('ld1', 'st1')) and '[' in head:
+            size = 1           # single-lane access
+        for j in range(nq):
+            d = dst if j == nq - 1 else []
+            o = hw_a55.HwOp(k, max(1, lat), d, src)
+            if addr is not None and k in 'LlS':
+                a = addr + (16 * j if size == 16 else 0)
+                if k == 'L':
+                    o.blk = 2 if a % 8 else 0
+                elif k == 'S' and size == 16:
+                    o.blk = 1 if a % 16 else 0
+                else:
+                    o.blk = 1 if a % min(size, 8) else 0
+            m.issue(o, m.earliest(o, src), src, d)
+    return m.t + 1
+
+
 def mca_lat(lines):
     """llvm-mca cortex-a55 latency of each line (for a55-hw)."""
     with tempfile.NamedTemporaryFile('w', suffix='.s', delete=False, dir=os.environ.get('MCA_TMP')) as f:
@@ -167,6 +275,10 @@ def main():
     body = trace(argv[0], argv[1:])
     out = ['instructions %d' % len(body)]
     for c in cpus:
+        if c == 'a55-hw-addr':
+            cy = hw_addr(trace_addr(argv[0], argv[1:]))
+            out.append('%s %s' % (c, cy) + (' (%.3f)' % (cy / div) if div and cy else ''))
+            continue
         cy = mca(body, c)
         out.append('%s %s' % (c, cy) + (' (%.3f)' % (cy / div) if div and cy else ''))
     print(' '.join(out))
