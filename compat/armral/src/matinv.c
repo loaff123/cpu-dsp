@@ -158,7 +158,7 @@ static inline void gj_rcp(float32x4_t r, float32x4_t i, float32x4_t *pr, float32
         I = vfmsq_laneq_f32(vfmsq_laneq_f32(I, KI, FR, L), KR, FI, L);              \
     } while (0)
 
-static void gj4(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+__attribute__((noinline)) static void gj4(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
 {
     float32x4_t R[4], I[4];
     for (int r = 0; r < 4; r++) {
@@ -192,7 +192,7 @@ static void gj4(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
 }
 
 /* 8x8: rows of two vectors per plane */
-static void gj8(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+__attribute__((noinline)) static void gj8(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
 {
     float32x4_t R[8][2], I[8][2];
     for (int r = 0; r < 8; r++)
@@ -235,47 +235,56 @@ static void gj8(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
 }
 #endif
 
-static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst)
+/* 2x2, 3x3 (and 4x4 without NEON) by the scalar closed forms */
+__attribute__((noinline)) static void small_inverse(uint32_t size, const armral_cmplx_f32_t *src,
+                                                    armral_cmplx_f32_t *dst)
 {
     cf a[16], o[16];
+    for (uint32_t i = 0; i < size * size; i++)
+        a[i] = (cf){src[i].re, src[i].im};
+    if (size == 2) s_inv2(a, o);
+    else if (size == 3) s_inv3(a, o);
+    else s_inv4(a, o);
+    for (uint32_t i = 0; i < size * size; i++) {
+        dst[i].re = o[i].re;
+        dst[i].im = o[i].im;
+    }
+}
+
+__attribute__((noinline)) static void inverse16(const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst,
+                                                uint32_t size)
+{
+    if (src == dst) {
+        armral_cmplx_f32_t t[256];
+        memcpy(t, src, sizeof(armral_cmplx_f32_t) * size * size);
+        schur_inverse(size, t, dst);
+    } else {
+        schur_inverse(size, src, dst);
+    }
+}
+
+static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst)
+{
     switch (size) {
 #if AC_NEON
     case 4:
         gj4(src, dst);                   /* in place is fine: loads come first */
         return ARMRAL_SUCCESS;
+    case 8:
+        gj8(src, dst);
+        return ARMRAL_SUCCESS;
 #else
     case 4:
 #endif
     case 2: case 3:
-        for (uint32_t i = 0; i < size * size; i++)
-            a[i] = (cf){src[i].re, src[i].im};
-        if (size == 2) s_inv2(a, o);
-        else if (size == 3) s_inv3(a, o);
-        else s_inv4(a, o);
-        for (uint32_t i = 0; i < size * size; i++) {
-            dst[i].re = o[i].re;
-            dst[i].im = o[i].im;
-        }
+        small_inverse(size, src, dst);
         return ARMRAL_SUCCESS;
-#if AC_NEON
-    case 8:
-        gj8(src, dst);
-        return ARMRAL_SUCCESS;
-#endif
-    case 16:
 #if !AC_NEON
     case 8:
 #endif
-    {
-        if (src == dst) {
-            armral_cmplx_f32_t t[256];
-            memcpy(t, src, sizeof(armral_cmplx_f32_t) * size * size);
-            schur_inverse(size, t, dst);
-        } else {
-            schur_inverse(size, src, dst);
-        }
+    case 16:
+        inverse16(src, dst, size);
         return ARMRAL_SUCCESS;
-    }
     }
     return ARMRAL_ARGUMENT_ERROR;
 }
@@ -286,27 +295,11 @@ armral_status armral_cmplx_mat_inverse_f32(uint32_t size, const armral_cmplx_f32
     return inverse1(size, p_src, p_dst);
 }
 
-/* Hermitian input: same elimination, result made exactly Hermitian. */
-static void herm_fix(uint32_t n, armral_cmplx_f32_t *o)
-{
-    for (uint32_t i = 0; i < n; i++) {
-        o[i * n + i].im = 0;
-        for (uint32_t j = i + 1; j < n; j++) {
-            armral_cmplx_f32_t *u = &o[i * n + j], *l = &o[j * n + i];
-            float re = 0.5f * (u->re + l->re), im = 0.5f * (u->im - l->im);
-            u->re = re; u->im = im;
-            l->re = re; l->im = -im;
-        }
-    }
-}
-
 armral_status armral_cmplx_hermitian_mat_inverse_f32(uint32_t size, const armral_cmplx_f32_t *p_src,
                                                      armral_cmplx_f32_t *p_dst)
 {
-    armral_status s = inverse1(size, p_src, p_dst);
-    if (s == ARMRAL_SUCCESS)
-        herm_fix(size, p_dst);
-    return s;
+    /* same elimination; the result is Hermitian to rounding */
+    return inverse1(size, p_src, p_dst);
 }
 
 armral_status armral_cmplx_hermitian_mat_inverse_f16(uint32_t size, const armral_cmplx_f16_t *p_src,
