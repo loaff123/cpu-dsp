@@ -1,6 +1,6 @@
 """Cortex-A55 cycles of a straight-line AArch64 instruction stream under
-the issue rules measured on silicon (tools/a55sched.py HwMachine; see the
-repository's docs/design.md, "Measured on silicon"), as a second A55
+the issue rules measured on silicon (fec/tools/a55sched.py HwMachine; see the
+repository's fec/docs/design.md, "Measured on silicon"), as a second A55
 estimate next to llvm-mca's model.
 
 Per instruction: the kind HwMachine distinguishes (v q-form or 64-bit
@@ -15,7 +15,7 @@ import os
 import re
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'fec', 'tools'))
 import a55sched  # noqa: E402
 
 REG = re.compile(r'\b([xwvqdshb])(\d+)\b|\b(sp|wsp|xzr|wzr)\b')

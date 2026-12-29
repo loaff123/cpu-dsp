@@ -209,7 +209,7 @@ the folded 32-point shapes about 3x 16APSK, 256APSK about 15x.
 
 The Cortex-A55 numbers above came from llvm-mca's A55 model, which a
 measurement on silicon (cpu-dsp #9) showed to be wrong in several rules.
-`tools/a55sched.py`'s `HwMachine` holds the measured issue rules; the
+`fec/tools/a55sched.py`'s `HwMachine` holds the measured issue rules; the
 kernels below are scheduled against it and every table here gives both
 the HwMachine and the llvm-mca estimate.
 

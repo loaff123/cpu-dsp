@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end cycle estimate of a code region with llvm-mca, for several
-CPU models (eq/ copy of tools/a55_trace.py with --mcpu).
+CPU models (eq/ copy of fec/tools/a55_trace.py with --mcpu).
 
 Runs a static AArch64 binary under qemu-aarch64 -cpu cortex-a55 (so libc
 picks its A55 routines) with one instruction per

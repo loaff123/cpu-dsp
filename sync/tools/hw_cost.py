@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cycles per iteration of a straight-line AArch64 loop body under the
-Cortex-A55 issue rules measured on silicon (tools/a55sched.py HwMachine),
+Cortex-A55 issue rules measured on silicon (fec/tools/a55sched.py HwMachine),
 for comparing schedules: hw_cost.py file.s [iters]
 
 Latencies (only dependences matter to HwMachine; most are not measured on

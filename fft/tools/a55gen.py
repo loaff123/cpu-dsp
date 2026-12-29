@@ -26,7 +26,7 @@ import sys
 import tempfile
 
 # Scheduling model: 'hw' = the issue rules measured on an A55
-# (tools/a55sched.py HwMachine, docs/design.md "Measured on silicon"),
+# (fec/tools/a55sched.py HwMachine, fec/docs/design.md "Measured on silicon"),
 # 'mca' = llvm-mca's cortex-a55 model (what the kernels were first
 # scheduled for). GEN_MODEL=mca selects the old model.
 MODEL = os.environ.get('GEN_MODEL', 'hw')
@@ -744,7 +744,7 @@ def steady_lines(k):
 
 
 def hw_cycles(lines, iters=6):
-    """HwMachine cycles per iteration of a loop body (tools/a55sched.py via
+    """HwMachine cycles per iteration of a loop body (fec/tools/a55sched.py via
     sort/tools/hw_a55.py; latencies HwMachine has not measured come from
     llvm-mca): the difference between iters and 2 back-to-back copies."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'sort', 'tools'))

@@ -2,7 +2,7 @@
 EN 302 307-1 (DVB-S2) and EN 302 307-2 (DVB-S2X) PDFs. Prepare with
   pdftotext -layout s2.pdf s2.txt; pdftotext -bbox-layout s2.pdf s2.bbox.html
 (same for s2x), then
-  python3 -I tools/gen_dvb_tables.py s2.txt s2x.txt <repo-root>
+  python3 -I fec/tools/gen_dvb_tables.py s2.txt s2x.txt fec
 Every LDPC table is checked: K/360 rows, addresses below N-K, column
 degrees in groups; every BCH code: Kbch = Nbch - m*t."""
 import os, re, sys

@@ -1,7 +1,7 @@
 """Generate src/polar_qn.h: the polar reliability sequence Q_0^{N-1} for
 each N = 32..1024 (TS 38.212 5.3.1.2, nested in Q_0^{1023}), derived from
 nr5g_polar_q in src/tables.c, so code construction scans only indices
-below N. Usage: python3 -I tools/gen_polar_qn.py <repo-root>"""
+below N. Usage: python3 -I fec/tools/gen_polar_qn.py fec"""
 import os, re, sys
 
 root = sys.argv[1]

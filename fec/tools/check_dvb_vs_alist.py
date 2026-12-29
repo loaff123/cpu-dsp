@@ -1,6 +1,6 @@
 """Cross-check generated DVB-S2 tables against independent parity-check
 matrices in alist format (e.g. AFF3CT's conf/dec/LDPC/DVB-S2/*.alist).
-Usage: python3 -I tools/check_dvb_vs_alist.py <src/dvb_tables.c> <alist>..."""
+Usage: python3 -I fec/tools/check_dvb_vs_alist.py <src/dvb_tables.c> <alist>..."""
 import re, sys
 
 def load_codes(path):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cycles of one library call, from a qemu instruction trace fed to
-llvm-mca (after cpu-fec's tools/a55_trace.py, but streaming: the trace
+llvm-mca (after cpu-fec's fec/tools/a55_trace.py, but streaming: the trace
 never touches the disk).
 
     trace_mca.py [--cpu cortex-a55,cortex-a78] binary args...

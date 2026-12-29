@@ -1,5 +1,5 @@
 /* One non-inlined wrapper per kernel variant, for llvm-mca
- * (tools/mca_loops.py compiles this file to assembly and measures the
+ * (fec/tools/mca_loops.py compiles this file to assembly and measures the
  * main loop of each wrapper). Not part of the library. */
 #ifndef MCA_APSK
 #include "../src/demod_qam.c"

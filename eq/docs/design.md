@@ -59,7 +59,7 @@ bit-identical, which `eq_test` checks), software-pipelines the loop where
 registers allow (the solve and stores of iteration i overlap the loads,
 Gram matrix and matched filter of iteration i+1, loop-carried in fixed
 registers), list-schedules and allocates registers with `tools/eqsched.py`
-(the A55 rules of cpu-fec's `tools/a55sched.py`, extended with multi-cycle
+(the A55 rules of cpu-fec's `fec/tools/a55sched.py`, extended with multi-cycle
 load/store occupancy and register pairs for LD2/ST2), anneals the order
 against the model, and finally hill-climbs it with llvm-mca itself as the
 cost (the model and llvm-mca differ by 5 to 10%). For each configuration
@@ -112,7 +112,7 @@ A contributor measured a Cortex-A55 (i.MX 95) and found llvm-mca's model
 wrong in ways the first kernels relied on: there is no in-order
 write-back stall; LDR Q next to ASIMD work takes two cycles in which no
 ASIMD op issues; STR Q does not pair; LDR D + LDR X + INS v.d[1] pair
-behind ASIMD ops for free. `tools/a55sched.py` (repository root) has
+behind ASIMD ops for free. `fec/tools/a55sched.py` (repository root) has
 these rules as `HwMachine`; `eq/tools/eqsched.py` schedules with them
 by default (`EQ_MODEL=hw`) and `eq/tools/hw_loop.py` / `mca_trace.py`
 report the measured-rule model next to llvm-mca.

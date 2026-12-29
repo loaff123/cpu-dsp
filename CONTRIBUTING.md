@@ -10,13 +10,13 @@ standard, or improves verification.
 1. **Bit-exact or justified.** Every SIMD kernel has a scalar twin with the
    same integer arithmetic, and `test_ldpc` checks that they match. If you
    change the arithmetic, change both and explain the SNR effect.
-2. **Measure.** Speed claims come with `bench/` output: CPU model, clock,
-   compiler and command line. SNR claims come with `test/bler_*` output.
+2. **Measure.** Speed claims come with `bench/` output (`fec/bench/`, `<lib>/bench/`): CPU model, clock,
+   compiler and command line. SNR claims come with `fec/test/bler_*` output.
    Compare against the current `main` on the same machine.
 3. **Spec tables are generated, not typed.** Tables come from the standard
-   documents through `tools/`. Add a generator for new standards.
+   documents through the generators in `fec/tools/` and `<lib>/tools/`. Add a generator for new standards.
 4. **Independent reference.** Encoders and rate matching are checked against
-   an independent implementation (Sionna today) through `test/vectors/`.
+   an independent implementation (Sionna today) through `fec/test/vectors/`.
 5. **No proprietary sources.** Don't paste code from GPL/AGPL projects
    (srsRAN, OpenAirInterface). Benchmarking against them is fine.
 

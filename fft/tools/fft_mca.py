@@ -10,12 +10,12 @@ maps each PC to its instruction (objdump) and feeds the dynamic
 instruction stream to llvm-mca as one straight-line block, once per
 -mcpu. Branches become plain branches to one label; calls and returns
 become plain branches. Caches and branch prediction are not modelled.
-(Method of the cpu-fec tools/a55_trace.py.)
+(Method of the cpu-fec fec/tools/a55_trace.py.)
 
   fft_mca.py [--cpus cortex-a55,cortex-a78,neoverse-n1] [--funcs] binary args...
 
 Prints the instruction count and one cycle count per CPU model; a55-hw is
-the A55 under the issue rules measured on silicon (tools/a55sched.py
+the A55 under the issue rules measured on silicon (fec/tools/a55sched.py
 HwMachine via sort/tools/hw_a55.py: q-form ASIMD ops one per cycle in the
 first slot, LDR Q two cycles without ASIMD issue, STR Q unpaired with
 ASIMD, multi-register accesses as one 128-bit access per register,
@@ -28,7 +28,7 @@ import subprocess
 import sys
 import tempfile
 
-# HwMachine (the A55 issue rules measured on silicon, tools/a55sched.py) on
+# HwMachine (the A55 issue rules measured on silicon, fec/tools/a55sched.py) on
 # a straight-line stream: the sort library's hw_a55 module
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'sort', 'tools'))
 try:

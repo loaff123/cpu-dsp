@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/matinv_a55.S: four 4x4 complex inverses at once (one per
 vector lane), scheduled for the Cortex-A55 with the repository's
-tools/a55sched.py under the issue rules measured on silicon (HwMachine;
+fec/tools/a55sched.py under the issue rules measured on silicon (HwMachine;
 GEN_MODEL=mca for llvm-mca's rules).
 
   void ac_inv4x4_x4_a55(const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst,

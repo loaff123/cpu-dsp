@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/dvbs2_a55.S: the DVB-S2 header correlator (dvbs2.c corr4)
 scheduled for the Cortex-A55 issue rules measured on silicon
-(tools/a55sched.py HwMachine):
+(fec/tools/a55sched.py HwMachine):
 
     void sync_dvb_corr4_g7_a55(const int8_t *re, const int8_t *im, const int8_t *c,
                                long nlag, int32_t *oR, int32_t *oI);   (and _g8)

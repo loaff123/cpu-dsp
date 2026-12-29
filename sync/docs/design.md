@@ -214,7 +214,7 @@ the ways that shaped the first kernels: there is no in-order write-back
 rule, `ldr q` holds the load pipe for two cycles during which no ASIMD op
 issues, `ldr d` + `ldr x` + `ins v.d[1], x` pair behind ASIMD ops for free,
 `str q` never pairs with ASIMD, and unaligned accesses block issue.
-`tools/a55sched.py` HwMachine implements those rules; `tools/hw_cost.py`
+`fec/tools/a55sched.py` HwMachine implements those rules; `tools/hw_cost.py`
 costs a loop body with it, `tools/hw_sched.py` is a greedy list scheduler
 against it, and `tools/mca_trace.py` adds an A55-HW column (blocks costed
 with HwMachine, aligned accesses assumed: the trace has no addresses).

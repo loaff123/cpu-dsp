@@ -7,7 +7,7 @@ kernel selection picks the matching code), with one instruction per
 translation block and exec logging streamed through a FIFO, cuts the
 executed PC stream at the calls of marker() into [cpu-dsp, ArmRAL], maps
 PCs to instructions (objdump) and feeds each dynamic instruction stream to
-llvm-mca as one straight-line block (as tools/a55_trace.py in cpu-fec).
+llvm-mca as one straight-line block (as fec/tools/a55_trace.py in cpu-fec).
 Caches and branch prediction are not modelled.
 
   mca_trace.py compat_bench [index ...]     (default: all cases)
@@ -16,7 +16,7 @@ Prints one line per case: instructions and cycles for both libraries on
 cortex-a55, cortex-a78 and neoverse-n1. LLVM 21's cortex-a78 uses the
 Cortex-A57 scheduling model; neoverse-n1 is printed as a cross-check.
 A second Cortex-A55 estimate ("A55hw") runs the same A55 instruction
-stream through tools/a55sched.py's HwMachine, the issue rules measured on
+stream through fec/tools/a55sched.py's HwMachine, the issue rules measured on
 real A55 silicon (no in-order write-back; LDR Q / STR Q next to ASIMD),
 with instruction kinds and latencies from a coarse classifier below and
 all accesses assumed aligned.

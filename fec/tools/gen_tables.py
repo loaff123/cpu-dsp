@@ -1,5 +1,5 @@
 """Generate src/tables.c and include/nr5g/tables.h from the 3GPP TS 38.212
-.docx. Usage: python3 -I tools/gen_tables.py <38212-xxx.docx> <repo-root>"""
+.docx. Usage: python3 -I fec/tools/gen_tables.py <38212-xxx.docx> fec"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from docx_tables import load

@@ -5,7 +5,7 @@ For each function in the given .S/.s files, every loop `N:` ... `b.<cc> Nb`
 (or cbnz/cbz/tbnz ... Nb) is fed to llvm-mca as a straight-line block
 repeated many times; reported is cycles per iteration for each -mcpu.
 
-  tools/mca_loops.py [-c cortex-a55,cortex-a78] [-f regex] file.S ...
+  fec/tools/mca_loops.py [-c cortex-a55,cortex-a78] [-f regex] file.S ...
 """
 import argparse
 import re

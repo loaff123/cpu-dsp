@@ -3,7 +3,7 @@
 generated assembly files in place. The generators run the same pass on
 their output; this tool upgrades files generated before the pass existed.
 
-  tools/pair_stores.py src/ldpc_dec_a55.S ...
+  fec/tools/pair_stores.py src/ldpc_dec_a55.S ...
 """
 import re
 import sys

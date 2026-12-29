@@ -8,7 +8,7 @@
 and run once before; the executed instruction stream (qemu, no caches,
 no branch misprediction) costed as one straight-line block by
 
-- **a55-hw**: `tools/a55sched.py` HwMachine, the Cortex-A55 issue rules
+- **a55-hw**: `fec/tools/a55sched.py` HwMachine, the Cortex-A55 issue rules
   measured on silicon (#9), through `sort/tools/hw_a55.py` (latencies it
   has not measured from llvm-mca);
 - **cortex-a55, cortex-a78, neoverse-n1**: llvm-mca. LLVM 21's

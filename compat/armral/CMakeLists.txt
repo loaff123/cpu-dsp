@@ -55,7 +55,7 @@ target_compile_definitions(armral_compat_obj PRIVATE ${_ac_defs})
 target_include_directories(armral_compat_obj PRIVATE ${_ac_incs})
 target_include_directories(armral_compat_obj
   PUBLIC $<BUILD_INTERFACE:${_ac}/include>
-  PRIVATE ${_ac}/src ${_ac}/../../include ${_ac}/../../src)
+  PRIVATE ${_ac}/src ${_ac}/../../fec/include ${_ac}/../../fec/src)
 set_target_properties(armral_compat_obj PROPERTIES C_VISIBILITY_PRESET hidden C_STANDARD 11)
 target_compile_options(armral_compat_obj PRIVATE -Wall -Wextra -Wno-unused-parameter)
 if(BUILD_SHARED_LIBS)

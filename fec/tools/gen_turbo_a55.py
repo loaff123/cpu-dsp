@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/lte_turbo_a55.S: the forward and backward recursions of the
 LTE turbo SISO (lte_turbo_kernel.inc) for int16 x 8 and int8 x 16 windows as
-AArch64 assembly scheduled for the Cortex-A55 (tools/a55sched.py).
+AArch64 assembly scheduled for the Cortex-A55 (fec/tools/a55sched.py).
 
   void lte_a55_fw<b>(const T *L, const T *La, const T *B, long M, T st[8][TW],
                      T *alpha);

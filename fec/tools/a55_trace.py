@@ -10,7 +10,7 @@ instruction stream to llvm-mca -mcpu=cortex-a55 as one straight-line
 block. Branch targets are irrelevant to the model and are replaced by a
 label; calls and returns become plain branches. Caches and branch prediction are not modelled.
 
-  tools/a55_trace.py [--skip N] [--funcs] binary args...
+  fec/tools/a55_trace.py [--skip N] [--funcs] binary args...
 
 Prints instructions and cycles; --funcs adds a per-function instruction
 count.

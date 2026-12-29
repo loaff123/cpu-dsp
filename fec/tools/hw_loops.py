@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Steady-state cycles of the loops in AArch64 assembly files under
 a55sched.HwMachine, the Cortex-A55 issue rules measured on silicon
-(companion of tools/mca_loops.py, which asks llvm-mca).
+(companion of fec/tools/mca_loops.py, which asks llvm-mca).
 
-  tools/hw_loops.py [-f regex] [-u x8,x6] file.S ...
+  fec/tools/hw_loops.py [-f regex] [-u x8,x6] file.S ...
 
 -u lists base registers whose accesses are not naturally aligned (they
 block issue on the A55); all others are taken as aligned.

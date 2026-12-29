@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/enc_a55.S: the packed-bit circulant accumulation loop of the
 LDPC encoders (DVB and 5G) as AArch64 assembly scheduled for the Cortex-A55
-with tools/a55sched.py (the llvm-mca rules: in-order write-back, one q-form
+with fec/tools/a55sched.py (the llvm-mca rules: in-order write-back, one q-form
 ASIMD op per cycle in the first slot, one load and one store per cycle).
 
   void enc_a55_nv<NV>(const uint8_t *ext, const uint32_t *e, long n,

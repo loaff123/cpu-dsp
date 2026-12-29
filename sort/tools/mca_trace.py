@@ -8,7 +8,7 @@ on the host) keeps the instructions between trace_begin() and trace_end(),
 simulates a gshare branch predictor and samples chunks of the stream. Each
 sampled chunk is fed to llvm-mca (-mcpu=cortex-a55 and -mcpu=cortex-a78) as
 straight-line code (branch targets replaced by a label, calls by their
-link-register write, as in cpu-fec's tools/a55_trace.py). Cycles are
+link-register write, as in cpu-fec's fec/tools/a55_trace.py). Cycles are
 extrapolated from the sample to the whole stream; mispredictions are added
 at a fixed penalty (A55: 8, A78: 11 cycles). Caches are not modelled: data
 is assumed in L1, which favours large inputs.

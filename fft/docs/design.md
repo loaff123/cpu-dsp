@@ -104,7 +104,7 @@ compiler from fusing multiply-adds that the assembly does not fuse.
 ## Rescheduled for the A55 as measured (2026-12-28)
 
 Probe loops on a real Cortex-A55 (issue #9) showed that several llvm-mca
-rules the generator relied on are wrong; `tools/a55sched.py HwMachine`
+rules the generator relied on are wrong; `fec/tools/a55sched.py HwMachine`
 implements the measured ones. `tools/a55gen.py` now schedules against
 them by default (`GEN_MODEL=mca` for the old rules):
 

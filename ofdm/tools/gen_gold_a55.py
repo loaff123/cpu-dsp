@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate ofdm/src/gold_a55.S: the Gold-sequence loops (see gold.c) as
 AArch64 assembly scheduled for the Cortex-A55 with cpu-fec's
-tools/a55sched.py (llvm-mca's rules: in-order write-back, one q-form ASIMD
+fec/tools/a55sched.py (llvm-mca's rules: in-order write-back, one q-form ASIMD
 op per cycle in the first issue slot, one load and one store per cycle).
 
   void ofdm_gold_<kind>_a55(uint64_t st[16], const uint8_t *in, uint8_t *out, long n4);

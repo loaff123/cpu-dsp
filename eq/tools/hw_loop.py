@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cycles per iteration of a loop of an assembly file under two Cortex-A55
-models: the issue rules measured on silicon (tools/a55sched.py HwMachine,
+models: the issue rules measured on silicon (fec/tools/a55sched.py HwMachine,
 cpu-dsp issue #9) and llvm-mca -mcpu=cortex-a55 (plus cortex-a78 and
 neoverse-n1).
 
@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'fec', 'tools'))
 import a55sched  # noqa: E402
 
 FPV = ('fmul', 'fmla', 'fmls', 'fadd', 'fsub', 'fmax', 'fmin', 'frecpe', 'frecps', 'frsqrte',

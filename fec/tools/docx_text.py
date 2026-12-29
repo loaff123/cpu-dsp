@@ -1,5 +1,5 @@
 """Plain text of a 3GPP .docx with embedded equation images (WMF) replaced
-by {their drawn text}. Usage: python3 -I tools/docx_text.py spec.docx > out.txt"""
+by {their drawn text}. Usage: python3 -I fec/tools/docx_text.py spec.docx > out.txt"""
 import re, struct, sys, zipfile
 
 def wmf_text(b):

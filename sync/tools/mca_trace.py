@@ -13,7 +13,7 @@ llvm-mca's loop throughput; cold code is estimated in isolation (no
 inter-block overlap, which makes the estimate slightly pessimistic for the
 out-of-order A78). Caches and branch prediction are not modelled.
 The A55-HW column costs every block with the issue rules measured on
-silicon (tools/a55sched.py HwMachine via hw_cost.py), assuming aligned
+silicon (fec/tools/a55sched.py HwMachine via hw_cost.py), assuming aligned
 accesses (the trace has no addresses: unaligned loads cost more).
 
   tools/mca_trace.py [--top N] binary args...

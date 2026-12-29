@@ -8,12 +8,12 @@ calls of `marker`, maps them to instructions (objdump) and feeds that
 dynamic instruction stream to llvm-mca as one straight-line block, once per
 -mcpu. Branches become branches to one label, calls and returns plain
 branches. Caches and branch prediction are not modelled. (The method of
-the cpu-fec tools/a55_trace.py.)
+the cpu-fec fec/tools/a55_trace.py.)
 
   filt_mca.py [--cpus a55-hw,cortex-a55,cortex-a78] [--div N] [--funcs] binary args...
 
 a55-hw: the same stream under the Cortex-A55 issue rules measured on
-silicon (tools/a55sched.py HwMachine through the sort library's
+silicon (fec/tools/a55sched.py HwMachine through the sort library's
 tools/hw_a55.py; latencies from llvm-mca's cortex-a55 table where
 a55sched has none; accesses assumed naturally aligned).
 a55-hw-addr: a55-hw with the measured penalties of unaligned accesses

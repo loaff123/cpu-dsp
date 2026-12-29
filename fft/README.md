@@ -27,7 +27,7 @@ dsp_fft_plan_destroy(p);
 
 Cycles per transform from the executed instruction stream of one
 transform (tools/fft_mca.py; no caches): on the A55 under the issue rules
-measured on silicon (tools/a55sched.py HwMachine), on the out-of-order
+measured on silicon (fec/tools/a55sched.py HwMachine), on the out-of-order
 side llvm-mca's Neoverse-N1 model (an A76/A78-class core), against Arm RAN
 Acceleration Library 26.10 (NEON build, the same method):
 

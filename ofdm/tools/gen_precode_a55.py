@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate ofdm/src/precode_a55_asm.S: cf32 and cs16 precoding of 1-4
-layers onto a group of 4 or 2 ports, scheduled for the Cortex-A55 with tools/a55sched.py's
+layers onto a group of 4 or 2 ports, scheduled for the Cortex-A55 with fec/tools/a55sched.py's
 HwMachine (the issue rules measured on silicon, cpu-dsp issue #9).
 
   void ofdm_pc<NP>_l<L>_a55(const float *const *x, float *const *y,

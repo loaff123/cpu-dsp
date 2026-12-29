@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Greedy list scheduler for straight-line AArch64 code against the
-Cortex-A55 issue rules measured on silicon (tools/a55sched.py HwMachine).
+Cortex-A55 issue rules measured on silicon (fec/tools/a55sched.py HwMachine).
 
 schedule(lines) takes instructions in a semantically correct order and
 returns a reordering that keeps every register dependence (RAW, WAR, WAW,

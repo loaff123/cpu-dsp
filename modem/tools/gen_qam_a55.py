@@ -2,7 +2,7 @@
 """Generate modem/src/qam_a55.S: the square-QAM soft demappers (cs16 ->
 int8, block noise variance, scale exponent 0), exact max-log and the
 approximate (slope-1) form, as AArch64 assembly scheduled for the
-Cortex-A55 with tools/a55sched.py against the issue rules measured on
+Cortex-A55 with fec/tools/a55sched.py against the issue rules measured on
 silicon (HwMachine, cpu-dsp #9).
 
 The arithmetic is that of qam_neon16() / approx_neon16() (demod_qam.c,
@@ -24,7 +24,7 @@ import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools'))
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'fec', 'tools'))
 import a55sched  # noqa: E402
 from a55sched import Block, Op, finalize, fmt, improve, schedule, sim_cost  # noqa: E402
 

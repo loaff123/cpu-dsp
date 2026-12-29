@@ -52,7 +52,7 @@ showed that model is wrong; see "Measured A55 rules" below.
 
 ## Measured A55 rules
 
-tools/a55sched.py's `HwMachine` encodes the rules measured on silicon: no
+fec/tools/a55sched.py's `HwMachine` encodes the rules measured on silicon: no
 in-order write-back stall; one q-form ASIMD op per cycle, first slot only;
 LDR Q holds the load pipe for two cycles with no ASIMD issue; STR Q does
 not pair with ASIMD (it pairs with a load or ALU op); STP Q costs two STR

@@ -1,6 +1,6 @@
 """Generate src/crc_tables.c: slicing-by-8 tables and carry-less multiply
 folding constants for the TS 38.212 5.1 CRCs.
-Usage: python3 -I tools/gen_crc_tables.py <repo-root>"""
+Usage: python3 -I fec/tools/gen_crc_tables.py fec"""
 import os, sys
 
 CRCS = [('CRC24A', 0x864CFB, 24), ('CRC24B', 0x800063, 24), ('CRC24C', 0xB2B117, 24),

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cortex-A55 cycles of one library call under the issue rules measured on
-silicon (tools/a55sched.py HwMachine, cpu-dsp issue #9), from the same
+silicon (fec/tools/a55sched.py HwMachine, cpu-dsp issue #9), from the same
 qemu trace as trace_mca.py.
 
     hw_trace.py binary args...

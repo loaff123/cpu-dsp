@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/fir_a55.S: the 16-output by-element FIR block, scheduled
-for the Cortex-A55 with the repository's tools/a55sched.py under the issue
-rules measured on silicon (HwMachine, docs/design.md; GEN_MODEL=mca for
+for the Cortex-A55 with the repository's fec/tools/a55sched.py under the issue
+rules measured on silicon (HwMachine, fec/docs/design.md; GEN_MODEL=mca for
 llvm-mca's rules).
 
   void filt_fir16_a55(const float *x, const float *r, long np, float *y,
@@ -28,7 +28,7 @@ import os
 import random
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'fec', 'tools'))
 import a55sched  # noqa: E402
 from a55sched import Block, Op, finalize, fmt, improve, schedule, sim_cost  # noqa: E402
 

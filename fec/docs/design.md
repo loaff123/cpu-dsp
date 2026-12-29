@@ -222,7 +222,7 @@ cores keep the llvm-mca-scheduled kernels with paired stores, emitted with
 `GEN_TARGET=a78` as `lte_a78_*`, `enc_a78_*`, `pack_a78*`, `unpack_a78`
 and `bch_fold_a78` and chosen per call with `fec_core_big()`: on the A78
 models the split loads only add instructions (turbo backward int16 271 ->
-323 llvm-mca cycles, pack 16 -> 24). `tools/hw_loops.py` gives a loop's
+323 llvm-mca cycles, pack 16 -> 24). `fec/tools/hw_loops.py` gives a loop's
 HwMachine cycles from its assembly, within a few cycles of the
 generator's own count.
 
@@ -413,7 +413,7 @@ rows plus one bit prefix, and a byte transpose for the output order. DVB
 BCH is a 16-bit-per-step table LFSR, with PMULL folding of 32-byte blocks
 first when the CPU has it.
 
-End-to-end estimates come from `tools/a55_trace.py`: the executed
+End-to-end estimates come from `fec/tools/a55_trace.py`: the executed
 instruction stream of one call (qemu exec log) fed to llvm-mca
 -mcpu=cortex-a55 (no caches, no branch prediction). Cycles per block,
 before (5f0ee7b) and after:
@@ -451,10 +451,10 @@ uops and stores on a real A78. `-mcpu=neoverse-n1` (the A76-derived
 server core, the A78's closest relative with a model) is reported as a
 second opinion; a change was kept only if it helps the A78 metric and
 does not hurt the N1 model (nor, for shared kernels, the A55 model).
-Tools: `tools/mca_loops.py` (steady-state cycles of every loop in an
+Tools: `fec/tools/mca_loops.py` (steady-state cycles of every loop in an
 assembly file, for several cores) and `tools/mca_trace.py` with
 `tools/fec_trace.c` (one library call, executed instruction stream under
-qemu, as `tools/a55_trace.py`).
+qemu, as `fec/tools/a55_trace.py`).
 
 ### Findings
 
@@ -476,7 +476,7 @@ qemu, as `tools/a55_trace.py`).
   costs nothing on the A55 model (an STP Q takes one STR Q's store slot)
   and saves uops and store-pipe or NEON-pipe cycles on both A78-class
   models. `a55sched.pair_stores` does this after scheduling, in every
-  generator (`tools/pair_stores.py` upgraded the committed files):
+  generator (`fec/tools/pair_stores.py` upgraded the committed files):
   turbo forward int16 175 -> 153 A78 cycles per 8 steps (N1 176 -> 151),
   LDPC encoder accumulation 3 vectors 17 -> 15 per edge, unpack 26 -> 23
   per 128 bytes, LDPC row kernels 0-6%; A55 cycles unchanged or lower in
@@ -491,7 +491,7 @@ qemu, as `tools/a55_trace.py`).
   A55 model (ST1's write-back latency), so it needs run-time selection.
   D = 19 runs out of GPRs for ST1 and falls back to `STR`.
 
-Cycles per 16-check chunk, steady state (`tools/mca_loops.py`), the A55
+Cycles per 16-check chunk, steady state (`fec/tools/mca_loops.py`), the A55
 kernel at c0451b5 against the kernel each core now runs (A55 column
 includes the degree-1 fix of b6f06f2, +3-5 cycles on rows with a
 degree-1 edge):

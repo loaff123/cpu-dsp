@@ -1,4 +1,4 @@
-"""eq/ copy of tools/a55sched.py, extended for the equalizer kernels:
+"""eq/ copy of fec/tools/a55sched.py, extended for the equalizer kernels:
 load/store ops occupy their pipe for o.ld / o.st cycles (LD2/ST2 of two
 q registers: 4 in llvm-mca's A55 model), ops with o.pair = True get two
 consecutive vector registers for their two results (LD2), and o.respair =
@@ -24,8 +24,8 @@ import os
 import sys
 
 # The measured Cortex-A55 issue rules (HwMachine, hw_coster) live in the
-# repository's tools/a55sched.py (cpu-dsp issue #9); eq schedules with them.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+# repository's fec/tools/a55sched.py (cpu-dsp issue #9); eq schedules with them.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'fec', 'tools'))
 import a55sched as _hw  # noqa: E402
 
 HW = os.environ.get('EQ_MODEL', 'hw') == 'hw'   # False: llvm-mca's A55 rules (old Machine)
@@ -50,7 +50,7 @@ class Op:
         s.blk = 0                # HwMachine: cycles issue is blocked after this op
 
     def kind(s):
-        """HwMachine op kind (tools/a55sched.py): v q-form ASIMD, i INS from
+        """HwMachine op kind (fec/tools/a55sched.py): v q-form ASIMD, i INS from
         a GPR, L LDR Q, l 64-bit or smaller load, S vector store, a ALU,
         m multiply-add, b branch. LD2 and ST2 are not measured (#11); they
         are treated as LDR Q and STR Q."""

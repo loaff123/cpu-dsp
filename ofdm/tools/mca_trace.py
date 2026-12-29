@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cycle estimate of a code region on Cortex-A55 and Cortex-A78 with llvm-mca.
 
-Like tools/a55_trace.py (cpu-fec): runs a static AArch64 binary under
+Like fec/tools/a55_trace.py (cpu-fec): runs a static AArch64 binary under
 qemu-aarch64 with exec logging, cuts the executed PC stream between the
 first two calls of `marker` after `--skip N` calls, maps PCs to their
 instructions and feeds the dynamic stream to llvm-mca as one straight-line
@@ -19,7 +19,7 @@ import sys
 import tempfile
 
 CPUS = {'a55': 'cortex-a55', 'a78': 'cortex-a78', 'n1': 'neoverse-n1', 'hw': None}
-# 'hw': Cortex-A55 under the issue rules measured on silicon (tools/a55sched.py
+# 'hw': Cortex-A55 under the issue rules measured on silicon (fec/tools/a55sched.py
 # HwMachine via sort/tools/hw_a55.py), latencies from llvm-mca's A55 model.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'sort', 'tools'))
 

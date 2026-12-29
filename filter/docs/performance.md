@@ -126,7 +126,7 @@ filters but are the next candidates for A55 scheduling.
 A contributor measured a Cortex-A55 (i.MX 95) and found llvm-mca's A55
 model wrong where these kernels care: LDR Q blocks ASIMD issue for two
 cycles, STR Q does not pair, there is no in-order write-back stall. The
-repository's `tools/a55sched.py` `HwMachine` encodes the measured rules;
+repository's `fec/tools/a55sched.py` `HwMachine` encodes the measured rules;
 `tools/filt_mca.py` now also reports `a55-hw`, the traced instruction
 stream run through HwMachine (via `sort/tools/hw_a55.py`; latencies from
 llvm-mca's A55 table where a55sched has none; every access assumed
@@ -261,7 +261,7 @@ sub-filters (11 and 6 taps) are padded to 16 and 8.
   (6 load cycles on the A55): `--param=aarch64-ldp-policy=never` took the
   loop from 56 to 42 A55 cycles per 4 taps x 16 outputs, and the
   generated assembly (`tools/gen_fir_a55.py`, scheduled with the
-  repository's `tools/a55sched.py`) to 36. The same assembly is as fast
+  repository's `fec/tools/a55sched.py`) to 36. The same assembly is as fast
   as the intrinsics under the A78 and N1 models (32 and 16), so there is
   one kernel. Below 16 taps the call overhead outweighs the schedule and
   the intrinsics run.

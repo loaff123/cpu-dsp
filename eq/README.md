@@ -28,7 +28,7 @@ the installed library. Only `dsp_eq_*` symbols are exported.
 
 Cycles per RE of one `dsp_eq_mimo` call on 1280 REs, traced end to end
 under qemu (`tools/mca_table.py`). **A55 measured rules**: the Cortex-A55
-issue rules measured on an i.MX 95 (cpu-dsp #9, `tools/a55sched.py`
+issue rules measured on an i.MX 95 (cpu-dsp #9, `fec/tools/a55sched.py`
 HwMachine; FP latencies, LD1R, LD2/ST2 not yet measured, #11, taken from
 llvm-mca). **A55 llvm-mca**, **A78** (LLVM models `-mcpu=cortex-a78` with
 its Cortex-A57 model) and **N1** (Neoverse N1, an A78-class cross-check).

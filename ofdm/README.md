@@ -25,7 +25,7 @@ the qemu instruction trace of one call (`ofdm/tools/mca_trace.py`; call
 overhead and setup included, caches and branch prediction not modelled)
 fed to:
 
-- **A55 hw**: tools/a55sched.py's `HwMachine`, the Cortex-A55 issue rules
+- **A55 hw**: fec/tools/a55sched.py's `HwMachine`, the Cortex-A55 issue rules
   measured on silicon (i.MX 95, issue #9: no in-order write-back stall,
   LDR Q holds the load pipe two cycles with no ASIMD issue, STR Q does not
   pair with ASIMD, STP Q = two STR Q, LDR D / LDR X / INS pair behind

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/pss_a55.S: the PSS correlation kernel scheduled for the
-Cortex-A55 issue rules measured on silicon (tools/a55sched.py HwMachine,
-docs/design.md of the root):
+Cortex-A55 issue rules measured on silicon (fec/tools/a55sched.py HwMachine,
+fec/docs/design.md):
 
     void sync_pss_corr_s8_a55(const int8_t *xc, long cstride, const int8_t *rep,
                               int L, int nseg, long nlag, float *out, long ostride);
