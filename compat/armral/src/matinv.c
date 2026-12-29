@@ -20,6 +20,9 @@ static inline cf c_add(cf a, cf b) { return (cf){a.re + b.re, a.im + b.im}; }
 static inline cf c_sub(cf a, cf b) { return (cf){a.re - b.re, a.im - b.im}; }
 static inline cf c_mul(cf a, cf b) { return (cf){a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re}; }
 static inline cf c_neg(cf a) { return (cf){-a.re, -a.im}; }
+static inline cf c_mac(cf a, cf x, cf y) { return (cf){a.re + x.re * y.re - x.im * y.im, a.im + x.re * y.im + x.im * y.re}; }
+static inline cf c_msub(cf a, cf x, cf y) { return (cf){a.re - x.re * y.re + x.im * y.im, a.im - x.re * y.im - x.im * y.re}; }
+static inline cf c_nmul(cf x, cf y) { return (cf){x.im * y.im - x.re * y.re, -(x.re * y.im) - x.im * y.re}; }
 static inline cf c_rcp(cf a)
 {
     float d = 1.0f / (a.re * a.re + a.im * a.im);
@@ -30,6 +33,9 @@ static inline cv v_add(cv a, cv b) { return (cv){a.re + b.re, a.im + b.im}; }
 static inline cv v_sub(cv a, cv b) { return (cv){a.re - b.re, a.im - b.im}; }
 static inline cv v_mul(cv a, cv b) { return (cv){a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re}; }
 static inline cv v_neg(cv a) { return (cv){-a.re, -a.im}; }
+static inline cv v_mac(cv a, cv x, cv y) { return (cv){a.re + x.re * y.re - x.im * y.im, a.im + x.re * y.im + x.im * y.re}; }
+static inline cv v_msub(cv a, cv x, cv y) { return (cv){a.re - x.re * y.re + x.im * y.im, a.im - x.re * y.im - x.im * y.re}; }
+static inline cv v_nmul(cv x, cv y) { return (cv){x.im * y.im - x.re * y.re, -(x.re * y.im) - x.im * y.re}; }
 static inline cv v_rcp(cv a)
 {
     v4f m = a.re * a.re + a.im * a.im;
@@ -51,6 +57,11 @@ static inline cv v_rcp(cv a)
 #define mul c_mul
 #define neg c_neg
 #define rcp c_rcp
+#define mac c_mac
+#define msub c_msub
+#define nmul c_nmul
+#define NMUL2 s_nmul2
+#define MSUB2 s_msub2
 #define INV2 s_inv2
 #define INV3 s_inv3
 #define INV4 s_inv4
@@ -62,6 +73,11 @@ static inline cv v_rcp(cv a)
 #undef mul
 #undef neg
 #undef rcp
+#undef mac
+#undef msub
+#undef nmul
+#undef NMUL2
+#undef MSUB2
 #undef INV2
 #undef INV3
 #undef INV4
@@ -72,6 +88,11 @@ static inline cv v_rcp(cv a)
 #define mul v_mul
 #define neg v_neg
 #define rcp v_rcp
+#define mac v_mac
+#define msub v_msub
+#define nmul v_nmul
+#define NMUL2 v_nmul2
+#define MSUB2 v_msub2
 #define INV2 v_inv2
 #define INV3 v_inv3
 #define INV4 v_inv4
@@ -83,6 +104,11 @@ static inline cv v_rcp(cv a)
 #undef mul
 #undef neg
 #undef rcp
+#undef mac
+#undef msub
+#undef nmul
+#undef NMUL2
+#undef MSUB2
 
 static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst);
 
