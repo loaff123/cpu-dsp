@@ -66,6 +66,7 @@
  * but cost three instructions on the A78, so the A78 variant runs the
  * intrinsics (LDR Q) instead. Taps 0 .. 8np-1. */
 void filt_fir16_a55(const float *x, const float *r, long np, float *y, const float *acc);
+void filt_firms_a55(const float *const *list, long np, float *y, const float *acc, long xoff);
 
 #define LW(s) vld1q_f32(xb + 2 * (s))
 
@@ -282,6 +283,106 @@ static void hbint_neon(const struct filt_stage *st, const float *x, float *y, si
     }
 }
 
+/* Polyphase L/M as stream FIRs (A55 variant): split x into s_r[k] = x[kM + r]
+ * (M > 1), then output phase q is, for every r, a by-element FIR on s_r with
+ * the sub-taps prepared at init (st->sub), all into the same 8 accumulators.
+ * Loads per FMLA: (T + 15M) / 8T, about 0.4, against 9/8 for the
+ * dot-product form below, which matters on the A55 where every LDR Q
+ * blocks ASIMD issue for two cycles. M = 1 (interpolation) is a plain FIR
+ * per phase on x. */
+#define PS_SUB 128
+static void poly_ms(const struct filt_stage *st, const float *x, float *y, size_t J, int cpu)
+{
+    int L = st->L, M = st->M, T0 = st->T;
+    size_t nx = (J - 1) * (size_t)M + (size_t)st->S;        /* valid input samples */
+    float sb[5][2 * (PS_SUB + 160)];
+    float ob[32];
+    static const float zero32[32];
+    const float *lists[5 * (2 * 5 * 40 + 2)];
+    long npass[5];
+    for (size_t j0 = 0; j0 < J; j0 += PS_SUB) {
+        size_t jc = J - j0 < PS_SUB ? J - j0 : PS_SUB;
+        if (M > 1) {
+            size_t nk = jc + (size_t)st->span + 24;
+            size_t lim0 = nx > j0 * M ? (nx - j0 * M) / M : 0;    /* whole periods available */
+            size_t kz = 0;
+            if (M == 2 || M == 4) {     /* LDR Q + ZIP1/ZIP2 on 64-bit lanes */
+                const float *s = x + 2 * j0 * M;
+                size_t lim = lim0 < nk ? lim0 : nk;
+                for (; kz + 2 <= lim; kz += 2) {
+                    if (M == 2) {
+                        float64x2_t a = vreinterpretq_f64_f32(vld1q_f32(s + 4 * kz));
+                        float64x2_t b = vreinterpretq_f64_f32(vld1q_f32(s + 4 * kz + 4));
+                        vst1q_f32(sb[0] + 2 * kz, vreinterpretq_f32_f64(vzip1q_f64(a, b)));
+                        vst1q_f32(sb[1] + 2 * kz, vreinterpretq_f32_f64(vzip2q_f64(a, b)));
+                    } else {
+                        float64x2_t a = vreinterpretq_f64_f32(vld1q_f32(s + 8 * kz));
+                        float64x2_t b = vreinterpretq_f64_f32(vld1q_f32(s + 8 * kz + 4));
+                        float64x2_t c = vreinterpretq_f64_f32(vld1q_f32(s + 8 * kz + 8));
+                        float64x2_t e = vreinterpretq_f64_f32(vld1q_f32(s + 8 * kz + 12));
+                        vst1q_f32(sb[0] + 2 * kz, vreinterpretq_f32_f64(vzip1q_f64(a, c)));
+                        vst1q_f32(sb[1] + 2 * kz, vreinterpretq_f32_f64(vzip2q_f64(a, c)));
+                        vst1q_f32(sb[2] + 2 * kz, vreinterpretq_f32_f64(vzip1q_f64(b, e)));
+                        vst1q_f32(sb[3] + 2 * kz, vreinterpretq_f32_f64(vzip2q_f64(b, e)));
+                    }
+                }
+            }
+            for (int r = 0; r < M; r++) {
+                float *d = sb[r];
+                const float *s = x + 2 * (j0 * M + r);
+                size_t base = j0 * M + r, k = kz;
+                size_t lim = nx > base ? (nx - base + M - 1) / M : 0;
+                if (lim > nk)
+                    lim = nk;
+                for (; k + 4 <= lim; k += 4) {
+                    float32x2_t a = vld1_f32(s + 2 * k * M), b = vld1_f32(s + 2 * (k + 1) * M);
+                    float32x2_t c = vld1_f32(s + 2 * (k + 2) * M), e = vld1_f32(s + 2 * (k + 3) * M);
+                    vst1q_f32(d + 2 * k, vcombine_f32(a, b));
+                    vst1q_f32(d + 2 * k + 4, vcombine_f32(c, e));
+                }
+                for (; k < lim; k++)
+                    vst1_f32(d + 2 * k, vld1_f32(s + 2 * k * M));
+                for (; k < nk; k++)
+                    vst1_f32(d + 2 * k, vdup_n_f32(0));
+            }
+        }
+        if (M > 1)
+            for (int q = 0; q < L; q++) {
+                const float **list = lists + q * (2 * 5 * 40 + 2);
+                long np = 0;
+                for (int rr = 0; rr < M; rr++) {
+                    const int *e = st->sub + 3 * (q * M + rr);
+                    for (int i = 0; i < e[1]; i += 8) {
+                        list[2 * np] = sb[rr] + 2 * ((size_t)e[0] + (size_t)i);
+                        list[2 * np + 1] = st->subtaps + e[2] + i;
+                        np++;
+                    }
+                }
+                list[2 * np] = list[0];
+                list[2 * np + 1] = list[1];
+                npass[q] = np;
+            }
+        for (size_t j = 0; j < jc; j += 16)
+            for (int q = 0; q < L; q++) {
+                float *o = L == 1 ? y + 2 * (j0 + j) : ob;
+                if (M == 1) {
+                    fir16(x + 2 * (j0 + j), st->taps + (size_t)st->ph[q] * T0, T0, o, NULL, cpu);
+                } else {
+                    /* one call over all streams' 8-tap passes; the lists
+                     * are built per chunk, the block offset is an argument */
+                    filt_firms_a55(lists + q * (2 * 5 * 40 + 2), npass[q], o, zero32,
+                                   (long)(j * 8));
+                }
+                if (L > 1) {
+                    const double *od = (const double *)o;
+                    double *yd = (double *)y + (j0 + j) * L + q;
+                    for (int t = 0; t < 16; t++)
+                        yd[(size_t)t * L] = od[t];
+                }
+            }
+    }
+}
+
 /* Polyphase L/M, dot-product form: output (j, q) = sum_i t_p[i] x[jM + off_q + i]
  * with duplicated taps [t0 t0 t1 t1] so one FMLA covers two taps of one
  * complex output; 8 periods of the same q share each tap load. A horizontal
@@ -363,7 +464,8 @@ static void poly_neon(const struct filt_stage *st, const float *x, float *y, siz
 /* periods per block of each stage kernel */
 static size_t blk(const struct filt_stage *st)
 {
-    return st->type == ST_POLY ? 8 : 16;
+    (void)st;
+    return 16;             /* poly_ms takes 16 periods per block */
 }
 
 static void run_blocks(const struct filt_stage *st, const float *x, float *y, size_t J, int cpu)
@@ -372,7 +474,12 @@ static void run_blocks(const struct filt_stage *st, const float *x, float *y, si
     case ST_FIR: filt_fir_rf32_neon(x, y, J, st->taps, st->T, cpu); break;
     case ST_HBDEC: hbdec_neon(st, x, y, J, cpu); break;
     case ST_HBINT: hbint_neon(st, x, y, J, cpu); break;
-    default: poly_neon(st, x, y, J); break;
+    default:
+        if (cpu == DSP_FILT_CPU_A55)
+            poly_ms(st, x, y, J, cpu);
+        else
+            poly_neon(st, x, y, J);
+        break;
     }
 }
 

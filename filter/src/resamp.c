@@ -303,8 +303,12 @@ static size_t stage_bytes(const struct sdesc *d, int *S_out, size_t maxin)
     }
     }
     *S_out = S;
+    /* POLY also keeps the stream-split sub-filters: per (q, r) 3 ints and
+     * at most L (T + 8M) taps (each padded to a multiple of 8) */
+    size_t sub = nq ? FILT_ALIGN((size_t)nq * d->M * 3 * sizeof(int)) +
+                      FILT_ALIGN((size_t)nq * ((d->T + 1) / 2 * 2 + 8 * d->M) * 4) : 0;
     return FILT_ALIGN((size_t)(S - 1 + maxin) * 8) +
-           FILT_ALIGN((size_t)ntaps * 4) + FILT_ALIGN((size_t)nq * 2 * sizeof(int));
+           FILT_ALIGN((size_t)ntaps * 4) + FILT_ALIGN((size_t)nq * 2 * sizeof(int)) + sub;
 }
 
 static size_t total_bytes(const struct sdesc *d, int n, int fmt)
@@ -382,6 +386,32 @@ static struct dsp_filt_resamp *build(void *mem, const struct sdesc *d, int n, in
             }
             st->pos0 = st->off[L - 1];   /* output q = L-1 then ends on its base sample */
             p += FILT_ALIGN((size_t)L * 2 * sizeof(int));
+            /* Stream split: s_r[k] = x[kM + r]; output (j, q) is the sum over
+             * r of a FIR on s_r starting at j + dmin with sub-taps
+             * g[d] = t_q[M (dmin + d) + r - off_q], zero-padded to a
+             * multiple of 8 taps (one pass of the A55 kernel). */
+            st->sub = (int *)p;
+            p += FILT_ALIGN((size_t)L * M * 3 * sizeof(int));
+            st->subtaps = (float *)p;
+            int pool = 0, span = 0;
+            for (int q = 0; q < L; q++)
+                for (int rr = 0; rr < M; rr++) {
+                    int off = st->off[q], dmin = rr >= off ? 0 : 1;
+                    int top = T - 1 + off - rr, cnt = top < 0 ? 0 : top / M - dmin + 1;
+                    if (cnt < 0)
+                        cnt = 0;
+                    int pad = (cnt + 7) & ~7;
+                    int *e = st->sub + 3 * (q * M + rr);
+                    e[0] = dmin;
+                    e[1] = pad;
+                    e[2] = pool;
+                    for (int dd = 0; dd < pad; dd++)
+                        st->subtaps[pool + dd] = dd < cnt ? taps[st->ph[q] * T + M * (dmin + dd) + rr - off] : 0.0f;
+                    pool += pad;
+                    if (dmin + pad > span)
+                        span = dmin + pad;
+                }
+            st->span = span;
             st->delay = (d[i].N - 1) / (2.0 * L);
         }
         st->taps = taps;

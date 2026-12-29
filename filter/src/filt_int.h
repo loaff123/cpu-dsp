@@ -109,6 +109,9 @@ struct filt_stage {
                                  HB: reversed side taps (2K) */
     int *off;                 /* POLY: window offset of output q in the period */
     int *ph;                  /* POLY: phase of output q */
+    int *sub;                 /* POLY stream split: per (q, r) dmin, taps (mult. of 4), offset */
+    float *subtaps;
+    int span;                 /* POLY: max dmin + taps over (q, r) */
     double delay;             /* group delay in this stage's input samples */
 };
 

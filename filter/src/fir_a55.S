@@ -311,4 +311,323 @@ filt_fir16_a55:	// 75.0 cycles per 8 taps x 16 outputs (measured A55 rules)
 	ldp	d8, d9, [sp], #64
 	ret
 	.size	filt_fir16_a55, .-filt_fir16_a55
+	.p2align	4
+	.globl	filt_firms_a55
+	.hidden	filt_firms_a55
+	.type	filt_firms_a55, %function
+filt_firms_a55:	// 80.0 cycles per pass of 8 taps x 16 outputs (measured A55 rules)
+	stp	d8, d9, [sp, #-64]!
+	stp	d10, d11, [sp, #16]
+	stp	d12, d13, [sp, #32]
+	stp	d14, d15, [sp, #48]
+	ldr	q0, [x3, #0]
+	ldr	q1, [x3, #16]
+	ldr	q2, [x3, #32]
+	ldr	q3, [x3, #48]
+	ldr	q4, [x3, #64]
+	ldr	q5, [x3, #80]
+	ldr	q6, [x3, #96]
+	ldr	q7, [x3, #112]
+	ldp	x6, x7, [x0], #16
+	add	x6, x6, x4
+	ldr	d30, [x7, #0]
+	ldr	d31, [x7, #16]
+	ldr	x8, [x7, #8]
+	ldr	x9, [x7, #24]
+	ldr	x7, [x0, #8]
+	ldr	d8, [x6, #0]
+	ins	v30.d[1], x8
+	ldr	d9, [x6, #8]
+	ins	v31.d[1], x9
+	ldr	d10, [x6, #16]
+	ldr	d11, [x6, #24]
+	ldr	d12, [x6, #32]
+	ldr	d13, [x6, #40]
+	ldr	d14, [x6, #48]
+	ldr	d15, [x6, #56]
+	ldr	d16, [x6, #64]
+	ldr	d17, [x6, #72]
+	ldr	d18, [x6, #80]
+	ldr	d19, [x6, #88]
+	ldr	d20, [x6, #96]
+	ldr	d21, [x6, #104]
+	ldr	d22, [x6, #112]
+	ldr	d23, [x6, #120]
+	ldr	d24, [x6, #128]
+	ldr	d25, [x6, #136]
+	ldr	d26, [x6, #144]
+	ldr	d27, [x6, #152]
+	ldr	d28, [x6, #160]
+	ldr	d29, [x6, #168]
+	ldr	x10, [x6, #8]
+	ldr	x11, [x6, #16]
+	ldr	x12, [x6, #24]
+	ldr	x13, [x6, #32]
+	ins	v8.d[1], x10
+	ldr	x14, [x6, #40]
+	ins	v9.d[1], x11
+	ldr	x15, [x6, #48]
+	ins	v10.d[1], x12
+	ldr	x16, [x6, #56]
+	ins	v11.d[1], x13
+	ldr	x17, [x6, #64]
+	ins	v12.d[1], x14
+	ldr	x8, [x6, #72]
+	ins	v13.d[1], x15
+	ldr	x9, [x6, #80]
+	ins	v14.d[1], x16
+	ldr	x10, [x6, #88]
+	ins	v15.d[1], x17
+	ldr	x11, [x6, #96]
+	ins	v16.d[1], x8
+	ldr	x12, [x6, #104]
+	ins	v17.d[1], x9
+	ldr	x13, [x6, #112]
+	ins	v18.d[1], x10
+	ldr	x14, [x6, #120]
+	ins	v19.d[1], x11
+	ldr	x15, [x6, #128]
+	ins	v20.d[1], x12
+	ldr	x16, [x6, #136]
+	ins	v21.d[1], x13
+	ldr	x17, [x6, #144]
+	ins	v22.d[1], x14
+	ldr	x8, [x6, #152]
+	ins	v23.d[1], x15
+	ldr	x9, [x6, #160]
+	ins	v24.d[1], x16
+	ldr	x10, [x6, #168]
+	ins	v25.d[1], x17
+	ldr	x11, [x6, #176]
+	ins	v26.d[1], x8
+	ldr	x12, [x0, #0]
+	add	x0, x0, #16
+	ins	v27.d[1], x9
+	ins	v28.d[1], x10
+	ins	v29.d[1], x11
+	add	x6, x12, x4
+	subs	x1, x1, #1
+	b.eq	2f
+1:
+	fmla	v1.4s, v10.4s, v30.s[0]
+	ldr	x8, [x6, #8]
+	fmla	v4.4s, v16.4s, v30.s[0]
+	ldr	x9, [x6, #56]
+	fmla	v3.4s, v14.4s, v30.s[0]
+	ldr	x10, [x6, #72]
+	fmla	v0.4s, v8.4s, v30.s[0]
+	ldr	d8, [x6, #0]
+	fmla	v2.4s, v12.4s, v30.s[0]
+	ldr	x11, [x7, #8]
+	fmla	v7.4s, v22.4s, v30.s[0]
+	ldr	x12, [x6, #40]
+	fmla	v5.4s, v18.4s, v30.s[0]
+	ldr	x13, [x6, #24]
+	fmla	v6.4s, v20.4s, v30.s[0]
+	ldr	x14, [x6, #88]
+	fmla	v1.4s, v11.4s, v30.s[1]
+	ldr	x15, [x6, #120]
+	fmla	v0.4s, v9.4s, v30.s[1]
+	ldr	d9, [x6, #8]
+	fmla	v2.4s, v13.4s, v30.s[1]
+	ldr	x16, [x6, #64]
+	fmla	v3.4s, v15.4s, v30.s[1]
+	ldr	x17, [x6, #104]
+	fmla	v7.4s, v23.4s, v30.s[1]
+	ins	v8.d[1], x8
+	fmla	v5.4s, v19.4s, v30.s[1]
+	ldr	x8, [x6, #32]
+	fmla	v0.4s, v10.4s, v30.s[2]
+	ldr	d10, [x6, #16]
+	fmla	v4.4s, v17.4s, v30.s[1]
+	subs	x1, x1, #1
+	fmla	v6.4s, v21.4s, v30.s[1]
+	fmla	v1.4s, v12.4s, v30.s[2]
+	fmla	v3.4s, v16.4s, v30.s[2]
+	ins	v10.d[1], x13
+	fmla	v2.4s, v14.4s, v30.s[2]
+	ldr	x13, [x6, #48]
+	fmla	v6.4s, v22.4s, v30.s[2]
+	fmla	v1.4s, v13.4s, v30.s[3]
+	fmla	v4.4s, v18.4s, v30.s[2]
+	fmla	v7.4s, v24.4s, v30.s[2]
+	fmla	v0.4s, v11.4s, v30.s[3]
+	ldr	d11, [x6, #24]
+	fmla	v5.4s, v20.4s, v30.s[2]
+	fmla	v2.4s, v15.4s, v30.s[3]
+	fmla	v7.4s, v25.4s, v30.s[3]
+	fmla	v0.4s, v12.4s, v31.s[0]
+	ldr	d12, [x6, #32]
+	fmla	v5.4s, v21.4s, v30.s[3]
+	ins	v11.d[1], x8
+	fmla	v3.4s, v17.4s, v30.s[3]
+	ldr	x8, [x6, #80]
+	fmla	v4.4s, v19.4s, v30.s[3]
+	fmla	v6.4s, v23.4s, v30.s[3]
+	ldr	d30, [x7, #0]
+	fmla	v1.4s, v14.4s, v31.s[0]
+	ins	v12.d[1], x12
+	fmla	v3.4s, v18.4s, v31.s[0]
+	ldr	x12, [x6, #16]
+	fmla	v4.4s, v20.4s, v31.s[0]
+	fmla	v2.4s, v16.4s, v31.s[0]
+	ins	v30.d[1], x11
+	fmla	v0.4s, v13.4s, v31.s[1]
+	ldr	d13, [x6, #40]
+	fmla	v7.4s, v26.4s, v31.s[0]
+	ldr	x11, [x6, #96]
+	fmla	v1.4s, v15.4s, v31.s[1]
+	ins	v9.d[1], x12
+	fmla	v6.4s, v24.4s, v31.s[0]
+	ldr	x12, [x6, #128]
+	fmla	v5.4s, v22.4s, v31.s[0]
+	ins	v13.d[1], x13
+	fmla	v3.4s, v19.4s, v31.s[1]
+	ldr	x13, [x6, #112]
+	fmla	v0.4s, v14.4s, v31.s[2]
+	ldr	d14, [x6, #48]
+	fmla	v1.4s, v16.4s, v31.s[2]
+	ldr	d16, [x6, #64]
+	fmla	v4.4s, v21.4s, v31.s[1]
+	fmla	v2.4s, v17.4s, v31.s[1]
+	fmla	v5.4s, v23.4s, v31.s[1]
+	ins	v14.d[1], x9
+	fmla	v7.4s, v27.4s, v31.s[1]
+	ins	v16.d[1], x10
+	fmla	v6.4s, v25.4s, v31.s[1]
+	ldr	x9, [x7, #24]
+	fmla	v2.4s, v18.4s, v31.s[2]
+	ldr	d18, [x6, #80]
+	fmla	v3.4s, v20.4s, v31.s[2]
+	ldr	d20, [x6, #96]
+	fmla	v4.4s, v22.4s, v31.s[2]
+	ldr	d22, [x6, #112]
+	fmla	v1.4s, v17.4s, v31.s[3]
+	ldr	d17, [x6, #72]
+	fmla	v7.4s, v28.4s, v31.s[2]
+	ins	v18.d[1], x14
+	fmla	v5.4s, v24.4s, v31.s[2]
+	ins	v20.d[1], x17
+	fmla	v6.4s, v26.4s, v31.s[2]
+	ins	v22.d[1], x15
+	fmla	v2.4s, v19.4s, v31.s[3]
+	ldr	d19, [x6, #88]
+	fmla	v4.4s, v23.4s, v31.s[3]
+	ins	v17.d[1], x8
+	fmla	v0.4s, v15.4s, v31.s[3]
+	ldr	d15, [x6, #56]
+	fmla	v3.4s, v21.4s, v31.s[3]
+	ldr	d21, [x6, #104]
+	fmla	v5.4s, v25.4s, v31.s[3]
+	ldr	d23, [x6, #120]
+	fmla	v6.4s, v27.4s, v31.s[3]
+	ldr	d24, [x6, #128]
+	fmla	v7.4s, v29.4s, v31.s[3]
+	ldr	d31, [x7, #16]
+	ins	v15.d[1], x16
+	ldr	d29, [x6, #168]
+	ins	v21.d[1], x13
+	ldr	d28, [x6, #160]
+	ldr	x10, [x6, #160]
+	ins	v23.d[1], x12
+	ldr	x14, [x6, #152]
+	ins	v19.d[1], x11
+	ldr	x17, [x6, #144]
+	ins	v31.d[1], x9
+	ldr	d26, [x6, #144]
+	ldr	x15, [x6, #136]
+	ldr	d25, [x6, #136]
+	ldr	d27, [x6, #152]
+	ldr	x8, [x6, #176]
+	ins	v24.d[1], x15
+	ldr	x16, [x6, #168]
+	ins	v26.d[1], x14
+	ldr	x13, [x0, #0]
+	ins	v25.d[1], x17
+	ldr	x7, [x0, #8]
+	add	x0, x0, #16
+	ins	v28.d[1], x16
+	ins	v29.d[1], x8
+	ins	v27.d[1], x10
+	add	x6, x13, x4
+	b.ne	1b
+2:
+	fmla	v0.4s, v8.4s, v30.s[0]
+	fmla	v1.4s, v10.4s, v30.s[0]
+	fmla	v2.4s, v12.4s, v30.s[0]
+	fmla	v3.4s, v14.4s, v30.s[0]
+	fmla	v4.4s, v16.4s, v30.s[0]
+	fmla	v5.4s, v18.4s, v30.s[0]
+	fmla	v6.4s, v20.4s, v30.s[0]
+	fmla	v7.4s, v22.4s, v30.s[0]
+	fmla	v0.4s, v9.4s, v30.s[1]
+	fmla	v1.4s, v11.4s, v30.s[1]
+	fmla	v2.4s, v13.4s, v30.s[1]
+	fmla	v3.4s, v15.4s, v30.s[1]
+	fmla	v4.4s, v17.4s, v30.s[1]
+	fmla	v5.4s, v19.4s, v30.s[1]
+	fmla	v6.4s, v21.4s, v30.s[1]
+	fmla	v7.4s, v23.4s, v30.s[1]
+	fmla	v0.4s, v10.4s, v30.s[2]
+	fmla	v1.4s, v12.4s, v30.s[2]
+	fmla	v2.4s, v14.4s, v30.s[2]
+	fmla	v3.4s, v16.4s, v30.s[2]
+	fmla	v4.4s, v18.4s, v30.s[2]
+	fmla	v5.4s, v20.4s, v30.s[2]
+	fmla	v6.4s, v22.4s, v30.s[2]
+	fmla	v7.4s, v24.4s, v30.s[2]
+	fmla	v0.4s, v11.4s, v30.s[3]
+	fmla	v1.4s, v13.4s, v30.s[3]
+	fmla	v2.4s, v15.4s, v30.s[3]
+	fmla	v3.4s, v17.4s, v30.s[3]
+	fmla	v4.4s, v19.4s, v30.s[3]
+	fmla	v5.4s, v21.4s, v30.s[3]
+	fmla	v6.4s, v23.4s, v30.s[3]
+	fmla	v7.4s, v25.4s, v30.s[3]
+	fmla	v0.4s, v12.4s, v31.s[0]
+	fmla	v1.4s, v14.4s, v31.s[0]
+	fmla	v2.4s, v16.4s, v31.s[0]
+	fmla	v3.4s, v18.4s, v31.s[0]
+	fmla	v4.4s, v20.4s, v31.s[0]
+	fmla	v5.4s, v22.4s, v31.s[0]
+	fmla	v6.4s, v24.4s, v31.s[0]
+	fmla	v7.4s, v26.4s, v31.s[0]
+	fmla	v0.4s, v13.4s, v31.s[1]
+	fmla	v1.4s, v15.4s, v31.s[1]
+	fmla	v2.4s, v17.4s, v31.s[1]
+	fmla	v3.4s, v19.4s, v31.s[1]
+	fmla	v4.4s, v21.4s, v31.s[1]
+	fmla	v5.4s, v23.4s, v31.s[1]
+	fmla	v6.4s, v25.4s, v31.s[1]
+	fmla	v7.4s, v27.4s, v31.s[1]
+	fmla	v0.4s, v14.4s, v31.s[2]
+	fmla	v1.4s, v16.4s, v31.s[2]
+	fmla	v2.4s, v18.4s, v31.s[2]
+	fmla	v3.4s, v20.4s, v31.s[2]
+	fmla	v4.4s, v22.4s, v31.s[2]
+	fmla	v5.4s, v24.4s, v31.s[2]
+	fmla	v6.4s, v26.4s, v31.s[2]
+	fmla	v7.4s, v28.4s, v31.s[2]
+	fmla	v0.4s, v15.4s, v31.s[3]
+	fmla	v1.4s, v17.4s, v31.s[3]
+	fmla	v2.4s, v19.4s, v31.s[3]
+	fmla	v3.4s, v21.4s, v31.s[3]
+	fmla	v4.4s, v23.4s, v31.s[3]
+	fmla	v5.4s, v25.4s, v31.s[3]
+	fmla	v6.4s, v27.4s, v31.s[3]
+	fmla	v7.4s, v29.4s, v31.s[3]
+	str	q0, [x2, #0]
+	str	q1, [x2, #16]
+	str	q2, [x2, #32]
+	str	q3, [x2, #48]
+	str	q4, [x2, #64]
+	str	q5, [x2, #80]
+	str	q6, [x2, #96]
+	str	q7, [x2, #112]
+	ldp	d10, d11, [sp, #16]
+	ldp	d12, d13, [sp, #32]
+	ldp	d14, d15, [sp, #48]
+	ldp	d8, d9, [sp], #64
+	ret
+	.size	filt_firms_a55, .-filt_firms_a55
 	.section	.note.GNU-stack,"",%progbits
