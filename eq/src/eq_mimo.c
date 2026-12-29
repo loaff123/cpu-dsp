@@ -531,6 +531,19 @@ AI void grp_w(const int NR, const int NL, const int MMSE, const int IRC, const s
         }
         vf_st(wb + 4 * (2 * NL * NR + l), nv[l]);
     }
+    /* signed pairs (-wi, wi) per group for the interleaved apply kernels:
+     * for (l, r) two q registers, groups 0, 1 then 2, 3 */
+    float *pb = wb + 4 * (2 * NL * NR + NL);
+    UNR for (int l = 0; l < NL; l++)
+        UNR for (int r = 0; r < NR; r++) {
+            float t[4];
+            vf_st(t, wi[l][r]);
+            float *q = pb + 8 * (l * NR + r);
+            for (int j = 0; j < 4; j++) {
+                q[2 * j] = -t[j];
+                q[2 * j + 1] = t[j];
+            }
+        }
 }
 
 AI void grp_apply(const int NR, const int NL, const int S, const float *const *yp, float *const *xp,
@@ -570,7 +583,7 @@ AI void grp_apply(const int NR, const int NL, const int S, const float *const *y
 AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
                  const struct kargs *a, int nblk)
 {
-    const int S = a->S, K = 2 * NL * NR + NL;
+    const int S = a->S, K = 2 * NL * NR + NL + 2 * NL * NR;   /* W, nvar, signed pairs */
     const float *yp[MAXR];
     float *xp[MAXL], *np[MAXL];
     UNR for (int r = 0; r < NR; r++)
@@ -579,8 +592,8 @@ AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
         xp[l] = a->x[l];
         np[l] = a->nv[l];
     }
-    enum { CB = 8 };   /* blocks per chunk */
-    float wbuf[CB * 4 * (2 * MAXL * MAXR + MAXL)];
+    enum { CB = 16 };   /* blocks per chunk (gen_eq_a55.py CB) */
+    float wbuf[CB * 4 * (4 * MAXL * MAXR + MAXL)];
     float gbuf[CB * 4 * (MAXL * MAXL + MAXL * MAXL + 2 * MAXL)];   /* Gram, then GB1 -> GB2 */
     for (int b0 = 0; b0 < nblk; b0 += CB) {
         const int cb = nblk - b0 < CB ? nblk - b0 : CB;
@@ -1010,8 +1023,6 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
                     a.gw_c = a.ks->gc[k].f;
                     gu = a.ks->gc[k].u > gu ? a.ks->gc[k].u : gu;
                 }
-            if (NL > 1 && a.gw_b && !a.gw_a)
-                a.gw_b = NULL;   /* incomplete set: C */
             a.gw_u = gu;
             for (unsigned k = 0; a.ks->gx[k].f; k++)
                 if (a.ks->gx[k].nr == NR && a.ks->gx[k].nl == NL && a.ks->gx[k].s == S) {
