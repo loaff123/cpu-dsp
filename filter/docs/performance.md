@@ -213,6 +213,47 @@ of their loads and stores are unaligned; the trace estimate assumes
 aligned accesses, so the fronthaul a55-hw figures, ArmRAL's included, are
 optimistic by the unaligned penalties).
 
+### Second pass (polyphase and fronthaul, unaligned accesses modelled)
+
+`a55-hw-addr` adds the measured unaligned-access penalties from traced
+data addresses (qemu `-d cpu` register log). Before (origin/main 20cceec)
+-> after, a55-hw-addr / llvm-mca A55 / N1, cycles per output (resamplers)
+or per PRB:
+
+| Kernel | before | after | ArmRAL (after) |
+|---|---|---|---|
+| 3/4 (A55 variant) | 56.7 / 34.1 / 9.9 | 42.6 / 39.7 / 16.6 | - |
+| 4/3 | 47.1 / 29.1 / 8.4 | 36.9 / 35.2 / 14.4 | - |
+| 2/3 | 65.4 / 39.4 / 11.3 | 57.8 / 57.8 / 24.6 | - |
+| 3/2 | 45.0 / 27.5 / 8.0 | 38.1 / 37.0 / 15.5 | - |
+| 4/5 | 54.7 / 33.4 / 9.6 | 51.3 / 50.6 / 21.2 | - |
+| 5/4 | 46.6 / 28.7 / 8.3 | 43.0 / 40.7 / 17.0 | - |
+| RRC 0.20 2 sps TX / RX_DECIM | 60.6 / 116.6 | 45.0 / 77.7 | - |
+| RRC 0.05 4 sps TX / RX_DECIM | 139.8 / 547.1 | 64.3 / 266.4 | - |
+| BFP 8 compress / decompress | 37.8 / 34.7 | 35.5 / 29.4 | 45.5 / 31.8 |
+| BFP 9 | 61.6 / 45.1 | 59.3 / 37.7 | 67.0 / 52.8 |
+| BFP 12 | 54.2 / 48.0 | 47.9 / 40.6 | 57.5 / 41.8 |
+| BFP 14 | 54.7 / 58.9 | 57.3 / 49.8 | 61.5 / 63.5 |
+| mu-law 8 | 70.4 / 75.0 | 70.0 / 71.3 | 86.7 / 80.0 |
+| mu-law 9 | 91.0 / 86.8 | 90.6 / 81.7 | 110.9 / 99.2 |
+| mu-law 14 | 88.4 / 115.1 | 88.0 / 92.9 | 119.2 / 97.9 |
+
+(Fronthaul from bench/armral_filt, same data for both libraries; RRC
+columns a55-hw-addr only.) The A55 polyphase kernel splits x into M
+streams and runs every output phase as by-element FIRs on them through
+`filt_firms_a55`, a generated 8-tap pass taking a pointer list; it trades
+llvm-mca cycles (which do not charge LDR Q) for the measured A55 rules,
+so the A78 variant keeps the dot-product kernel (N1 model 9.9 against
+16.6 cycles/output for 3/4). The decompressors now load each register's
+bytes inside the PRB (no padded copy for the last PRBs, single-register
+TBLs) and run several PRBs per iteration; 12-bit compression uses one TBL
+per register with overlapping stores. Under the measured A55 rules this
+library is now ahead of ArmRAL on every fronthaul row; under the N1 model
+ArmRAL keeps 12-bit BFP (17.9 / 9.2 against 16.1 / 10.1 compress /
+decompress: compression is ours, decompression ArmRAL's) and ties 14-bit
+BFP compression. The 2/3 and 4/5 ratios gain least: their stream
+sub-filters (11 and 6 taps) are padded to 16 and 8.
+
 ## What was built, tried and rejected
 
 - **FIR core.** By-element FMLA, 16 outputs in 8 accumulators, tap-major

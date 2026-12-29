@@ -44,10 +44,10 @@ each library's docs.
 | Real FFT f32 4096* | 45.3k | 91.3k | 2.0x |
 | FIR cf32 complex taps, 32 taps (per output per tap)* | 2.18 | 3.23 | 1.5x |
 | Half-band decimation by 2 (per output; 47 vs 48 taps)* | 30.5 | 136.6 | 4.5x |
-| O-RAN BFP 9-bit compress / decompress (per PRB)* | 56.8 / 38.3 | 62.3 / 42.4 | 1.10x / 1.11x |
-| O-RAN BFP 12-bit compress / decompress (per PRB)* | 51.4 / 41.7 | 49.6 / 33.8 | **0.96x / 0.81x** |
-| O-RAN mu-law 9-bit compress / decompress (per PRB)* | 88.4 / 83.1 | 108.8 / 90.7 | 1.23x / 1.09x |
-| O-RAN mu-law 14-bit compress / decompress (per PRB)* | 83.8 / 109.1 | 112.8 / 93.4 | 1.35x / **0.86x** |
+| O-RAN BFP 9-bit compress / decompress (per PRB)** | 59.3 / 37.7 | 67.0 / 52.8 | 1.13x / 1.40x |
+| O-RAN BFP 12-bit compress / decompress (per PRB)** | 47.9 / 40.6 | 57.5 / 41.8 | 1.20x / 1.03x |
+| O-RAN mu-law 9-bit compress / decompress (per PRB)** | 90.6 / 81.7 | 110.9 / 99.2 | 1.22x / 1.21x |
+| O-RAN mu-law 14-bit compress / decompress (per PRB)** | 88.0 / 92.9 | 119.2 / 97.9 | 1.36x / 1.05x |
 | Gold sequence (per bit)* | 0.132 | 0.354 | 2.7x |
 | Precoding cf32 4x4 (per RE)* | 22.2 | 131 | 5.9x |
 | Precoding cs16 4x4 (per RE)* | 10.3 | 115 | 11x |
@@ -82,10 +82,12 @@ measured rules); NR SSS detection 69k
 cycles (336 hypotheses); PRACH detection (L = 839, 64 preambles) 112k
 cycles per antenna; a 273-PRB, 4-layer TX slot (mapping, precoding,
 CP; no IFFT) about 3.1M cycles as separate passes (about 1.8M fused,
-measured rules). Fronthaul caveat: compressed PRBs are 1 + 3w bytes, so
-most of those loads and stores are unaligned and the starred fronthaul
-rows are optimistic for both libraries; the polyphase resamplers are the
-filter library's largest remaining gap under the measured rules.
+measured rules). ** Fronthaul rows: measured rules including the
+measured penalties of unaligned accesses (compressed PRBs are 1 + 3w
+bytes), from traced data addresses (filter/tools/filt_mca.py a55-hw-addr).
+Under the Neoverse-N1 model ArmRAL stays ahead for 12-bit BFP (17.9 / 9.2
+against 16.1 / 10.1 cycles per PRB compress / decompress) and 14-bit BFP
+compression (19.5 against 18.9 is a tie); see filter/docs/performance.md.
 
 Open item: when one channel matrix serves several REs, and for 4x4
 MMSE per RE, ArmRAL's matrix inverse plus solve is still slightly faster
