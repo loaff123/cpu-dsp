@@ -42,13 +42,15 @@ each library's docs.
 | FFT cf32 4096* | 72.2k | 167k | 2.3x |
 | DFT-s-OFDM cf32 1200* | 21.3k | 49.4k | 2.3x |
 | Real FFT f32 4096* | 45.3k | 91.3k | 2.0x |
-| FIR cf32 complex taps, 32 taps (per output per tap) | 1.37 | 3.26 | 2.4x |
-| Half-band decimation by 2 (per output; 47 vs 48 taps) | 25.2 | 143.7 | 5.7x |
-| O-RAN BFP 9-bit compress / decompress (per PRB) | 41 / 28 | 60 / 45 | 1.5x / 1.6x |
-| O-RAN mu-law 9-bit compress / decompress (per PRB) | 77 / 78 | 117 / 101 | 1.5x / 1.3x |
-| Gold sequence (per bit) | 0.144 | 0.387 | 2.7x |
-| Precoding cf32 4x4 (per RE) | 24.2 | 124 | 5.1x |
-| Precoding cs16 4x4 (per RE) | 12.2 | 114 | 9.3x |
+| FIR cf32 complex taps, 32 taps (per output per tap)* | 2.18 | 3.23 | 1.5x |
+| Half-band decimation by 2 (per output; 47 vs 48 taps)* | 30.5 | 136.6 | 4.5x |
+| O-RAN BFP 9-bit compress / decompress (per PRB)* | 56.8 / 38.3 | 62.3 / 42.4 | 1.10x / 1.11x |
+| O-RAN BFP 12-bit compress / decompress (per PRB)* | 51.4 / 41.7 | 49.6 / 33.8 | **0.96x / 0.81x** |
+| O-RAN mu-law 9-bit compress / decompress (per PRB)* | 88.4 / 83.1 | 108.8 / 90.7 | 1.23x / 1.09x |
+| O-RAN mu-law 14-bit compress / decompress (per PRB)* | 83.8 / 109.1 | 112.8 / 93.4 | 1.35x / **0.86x** |
+| Gold sequence (per bit)* | 0.132 | 0.354 | 2.7x |
+| Precoding cf32 4x4 (per RE)* | 22.2 | 131 | 5.9x |
+| Precoding cs16 4x4 (per RE)* | 10.3 | 115 | 11x |
 | PSS correlation, 2048 lags x 3 (vs ArmRAL vecdot i16 32-bit)* | 300k | 1.61M | 5.4x |
 | MIMO equalization 1x2 MRC (per RE; ArmRAL: solve only)* | 9.2 | 13.8 | 1.5x |
 | MIMO 2x2 MMSE per RE (ArmRAL: inverse + solve)* | 33.7 | 38.1 | 1.13x |
@@ -79,7 +81,11 @@ search at 1.92 Msps takes about 15% of one core (5.3M cycles under the
 measured rules); NR SSS detection 69k
 cycles (336 hypotheses); PRACH detection (L = 839, 64 preambles) 112k
 cycles per antenna; a 273-PRB, 4-layer TX slot (mapping, precoding,
-CP; no IFFT) about 3.3M cycles.
+CP; no IFFT) about 3.1M cycles as separate passes (about 1.8M fused,
+measured rules). Fronthaul caveat: compressed PRBs are 1 + 3w bytes, so
+most of those loads and stores are unaligned and the starred fronthaul
+rows are optimistic for both libraries; the polyphase resamplers are the
+filter library's largest remaining gap under the measured rules.
 
 Open item: when one channel matrix serves several REs, and for 4x4
 MMSE per RE, ArmRAL's matrix inverse plus solve is still slightly faster
