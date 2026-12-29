@@ -18,6 +18,7 @@
  * H' = C^-1 H, then the white-noise algorithm runs with s2 = 1.
  */
 #include <math.h>
+#include <stdio.h>
 #include <stddef.h>
 #include <string.h>
 #include "dsp/eq.h"
@@ -67,6 +68,14 @@ struct kargs {
     int gw_u;                                                     /* blocks per W iteration */
     void (*gx)(const struct kargs *, int, float *);
     int gx_m;
+    /* grouped, 3-4 layers (shared factors): Gram + H planes (gs_a), L and
+     * scales (gs_b: x2 buffers, x3 nvar), apply (gs_x) */
+    void (*gs_a)(const struct kargs *, int, float *);
+    void (*gs_b)(const struct kargs *, int, float *, float *);
+    void (*gs_x)(const struct kargs *, int, float *, float *);
+    int gs_u, gs_m;
+    int gshared;   /* 3-4 layers grouped: shared factors (chosen by kernel set, not by
+                      whether its assembly runs, so C and assembly stay comparable) */
     const struct kset *ks;   /* generated kernel set for this call, or NULL */
 };
 
@@ -531,6 +540,22 @@ AI void grp_w(const int NR, const int NL, const int MMSE, const int IRC, const s
         }
         vf_st(wb + 4 * (2 * NL * NR + l), nv[l]);
     }
+    /* signed pairs (-wi, wi) per group for the interleaved apply kernels:
+     * for (l, r) two q registers, groups 0, 1 then 2, 3 (only when one of
+     * them applies this block) */
+    if (!a->gx)
+        return;
+    float *pb = wb + 4 * (2 * NL * NR + NL);
+    UNR for (int l = 0; l < NL; l++)
+        UNR for (int r = 0; r < NR; r++) {
+            float t[4];
+            vf_st(t, wi[l][r]);
+            float *q = pb + 8 * (l * NR + r);
+            for (int j = 0; j < 4; j++) {
+                q[2 * j] = -t[j];
+                q[2 * j + 1] = t[j];
+            }
+        }
 }
 
 AI void grp_apply(const int NR, const int NL, const int S, const float *const *yp, float *const *xp,
@@ -567,10 +592,97 @@ AI void grp_apply(const int NR, const int NL, const int S, const float *const *y
     }
 }
 
-AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
-                 const struct kargs *a, int nblk)
+/* Grouped channel, 3 and 4 layers: shared factors instead of W. Per block
+ * (four groups in the lanes): Gram matrix, LDL^H, diag(A^-1), the MMSE
+ * scales and nvar, and the conjugated channel, all to buffers; per RE vector
+ * (one group): z = H^H y, x = A^-1 z with the group's L, scaled, by element.
+ * Forming W would take one solve per receive antenna and group; this costs
+ * one solve per RE vector instead, which is cheaper for 3-4 layers. The
+ * arithmetic is that of the per-RE kernels with H constant over the group.
+ * Buffer layout per block (q registers, four lanes): Gram region gram_keys,
+ * L region gl_keys (l_ij re, im, rd_j, sc_l), H region (hr, hi per k =
+ * r * NL + l), nvar in wbuf at index 2 NL NR + l (stride K). The generated
+ * kernels (gen_eq_a55.py GAH, GB1, GS) use the same. */
+AI void grp_s_prep(const int NR, const int NL, const int MMSE, const struct kargs *a, size_t g0,
+                   float *lb, float *hb, float *wb)
 {
-    const int S = a->S, K = 2 * NL * NR + NL;
+    const vf s2 = vf_dup(a->s2);
+    vf hr[MAXR * MAXL], hi[MAXR * MAXL];
+    UNR for (int k = 0; k < NR * NL; k++) {
+        vf_ld2(a->h[k] + 2 * g0, &hr[k], &hi[k]);
+        vf_st(hb + 4 * (2 * k), hr[k]);
+        vf_st(hb + 4 * (2 * k + 1), hi[k]);
+    }
+    vf ad[MAXL], ar[MAXL][MAXL], ai[MAXL][MAXL];
+    vf lr[MAXL][MAXL], li[MAXL][MAXL], rd[MAXL], q[MAXL];
+    gram(NR, NL, hr, hi, ad, ar, ai);
+    if (MMSE)
+        UNR for (int l = 0; l < NL; l++)
+            ad[l] = vf_add(ad[l], s2);
+    ldl(NL, ad, ar, ai, lr, li, rd);
+    ldl_diag(NL, lr, li, rd, q);
+    int p = 0;
+    UNR for (int i = 0; i < NL; i++)
+        UNR for (int j = 0; j < i; j++, p++) {
+            vf_st(lb + 4 * p, lr[i][j]);
+            vf_st(lb + 4 * (NL * (NL - 1) / 2 + p), li[i][j]);
+        }
+    const int o = NL * (NL - 1);
+    UNR for (int l = 0; l < NL; l++) {
+        vf one = vf_dup(1.0f), dum = one, sc = one, nv;
+        finish(MMSE, s2, q[l], &sc, &dum, &nv);
+        vf_st(lb + 4 * (o + l), rd[l]);
+        if (MMSE)
+            vf_st(lb + 4 * (o + NL + l), sc);
+        vf_st(wb + 4 * (2 * NL * NR + l), nv);
+    }
+}
+
+AI void grp_s_apply(const int NR, const int NL, const int MMSE, const int S, const float *const *yp,
+                    float *const *xp, float *const *np, size_t g0, const float *lb, const float *hb,
+                    const float *wb)
+{
+    const int o = NL * (NL - 1), P = NL * (NL - 1) / 2;
+    for (int j = 0; j < 4; j++) {
+        vf hr[MAXR * MAXL], hi[MAXR * MAXL], lr[MAXL][MAXL], li[MAXL][MAXL], rd[MAXL], sc[MAXL], nv[MAXL];
+        UNR for (int k = 0; k < NR * NL; k++) {
+            hr[k] = vf_ld1r(hb + 4 * (2 * k) + j);
+            hi[k] = vf_ld1r(hb + 4 * (2 * k + 1) + j);
+        }
+        int p = 0;
+        UNR for (int i = 0; i < NL; i++)
+            UNR for (int jj = 0; jj < i; jj++, p++) {
+                lr[i][jj] = vf_ld1r(lb + 4 * p + j);
+                li[i][jj] = vf_ld1r(lb + 4 * (P + p) + j);
+            }
+        UNR for (int l = 0; l < NL; l++) {
+            rd[l] = vf_ld1r(lb + 4 * (o + l) + j);
+            sc[l] = MMSE ? vf_ld1r(lb + 4 * (o + NL + l) + j) : vf_dup(1.0f);
+            nv[l] = vf_ld1r(wb + 4 * (2 * NL * NR + l) + j);
+        }
+        for (int t = 0; t < S; t += 4) {
+            const size_t re = (g0 + j) * S + t;
+            vf yr[MAXR], yi[MAXR], xr[MAXL], xi[MAXL];
+            UNR for (int r = 0; r < NR; r++)
+                vf_ld2(yp[r] + 2 * re, &yr[r], &yi[r]);
+            matched(NR, NL, hr, hi, yr, yi, xr, xi);
+            ldl_solve(NL, lr, li, rd, xr, xi);
+            UNR for (int l = 0; l < NL; l++) {
+                if (MMSE) {
+                    xr[l] = vf_mul(xr[l], sc[l]);
+                    xi[l] = vf_mul(xi[l], sc[l]);
+                }
+                vf_st2(xp[l] + 2 * re, xr[l], xi[l]);
+                vf_st(np[l] + re, nv[l]);
+            }
+        }
+    }
+}
+
+AI void kern_grp_shared(const int NR, const int NL, const int MMSE, const struct kargs *a, int nblk)
+{
+    const int S = a->S, K = 2 * NL * NR + NL + 2 * NL * NR;
+    const int NAG = NL * NL, NLL = NL * (NL - 1) + NL + (MMSE ? NL : 0), NH = 2 * NR * NL;
     const float *yp[MAXR];
     float *xp[MAXL], *np[MAXL];
     UNR for (int r = 0; r < NR; r++)
@@ -579,8 +691,63 @@ AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
         xp[l] = a->x[l];
         np[l] = a->nv[l];
     }
-    enum { CB = 8 };   /* blocks per chunk */
-    float wbuf[CB * 4 * (2 * MAXL * MAXR + MAXL)];
+    enum { CB = 16 };
+    float wbuf[CB * 4 * (4 * MAXL * MAXR + MAXL)];
+    float gbuf[CB * 4 * (MAXL * MAXL + MAXL * (MAXL - 1) + 2 * MAXL + 2 * MAXR * MAXL)];
+    float *lbuf = gbuf + 4 * CB * NAG, *hbuf = lbuf + 4 * CB * NLL;
+    for (int b0 = 0; b0 < nblk; b0 += CB) {
+        const int cb = nblk - b0 < CB ? nblk - b0 : CB;
+        int dp = 0, dx = 0;
+        if (a->gs_a && a->gs_b && cb >= a->gs_u) {   /* generated preparation */
+            struct kargs t = *a;
+            UNR for (int q = 0; q < NR * NL; q++)
+                t.h[q] = a->h[q] + 8 * (size_t)b0;
+            dp = cb - cb % a->gs_u;
+            a->gs_a(&t, dp, gbuf);
+            a->gs_b(&t, dp, gbuf, wbuf);
+        }
+        for (int b = dp; b < cb; b++)
+            grp_s_prep(NR, NL, MMSE, a, 4 * (size_t)(b0 + b), lbuf + 4 * NLL * b, hbuf + 4 * NH * b,
+                       wbuf + 4 * K * b);
+        if (a->gs_x && a->gs_m * 4 == S) {   /* generated apply */
+            struct kargs t = *a;
+            const size_t re = 4 * (size_t)b0 * S;
+            UNR for (int r = 0; r < NR; r++)
+                t.y[r] = yp[r] + 2 * re;
+            UNR for (int l = 0; l < NL; l++) {
+                t.x[l] = xp[l] + 2 * re;
+                t.nv[l] = np[l] + re;
+            }
+            a->gs_x(&t, cb, gbuf, wbuf);
+            dx = cb;
+        }
+        for (int b = dx; b < cb; b++)
+            grp_s_apply(NR, NL, MMSE, S, yp, xp, np, 4 * (size_t)(b0 + b), lbuf + 4 * NLL * b,
+                        hbuf + 4 * NH * b, wbuf + 4 * K * b);
+    }
+}
+
+AI void kern_grp(const int NR, const int NL, const int MMSE, const int IRC,
+                 const struct kargs *a, int nblk)
+{
+    /* 3-4 layers: shared factors (one solve per RE vector) instead of W where
+     * generated kernels exist; the C W path otherwise (faster than the C
+     * shared-factor path on the out-of-order models) */
+    if (NL >= 3 && !IRC && a->gshared) {
+        kern_grp_shared(NR, NL, MMSE, a, nblk);
+        return;
+    }
+    const int S = a->S, K = 2 * NL * NR + NL + 2 * NL * NR;   /* W, nvar, signed pairs */
+    const float *yp[MAXR];
+    float *xp[MAXL], *np[MAXL];
+    UNR for (int r = 0; r < NR; r++)
+        yp[r] = a->y[r];
+    UNR for (int l = 0; l < NL; l++) {
+        xp[l] = a->x[l];
+        np[l] = a->nv[l];
+    }
+    enum { CB = 16 };   /* blocks per chunk (gen_eq_a55.py CB) */
+    float wbuf[CB * 4 * (4 * MAXL * MAXR + MAXL)];
     float gbuf[CB * 4 * (MAXL * MAXL + MAXL * MAXL + 2 * MAXL)];   /* Gram, then GB1 -> GB2 */
     for (int b0 = 0; b0 < nblk; b0 += CB) {
         const int cb = nblk - b0 < CB ? nblk - b0 : CB;
@@ -623,6 +790,7 @@ _Static_assert(offsetof(struct kargs, h) == 64 && offsetof(struct kargs, x) == 3
 
 EQ_HIDDEN int eq_use_asm = 1;
 EQ_HIDDEN int eq_kernel_set = -1;   /* -1 by core type, 1 a55, 2 lq */
+EQ_HIDDEN int eq_lq_grouped = -1;   /* LDR Q set, grouped kernels: -1 per configuration, 0 never, 1 always */
 
 #if EQ_NEON && defined(EQ_HAVE_A55)
 /* Generated assembly, two kernel sets: eq_a55_* scheduled with the issue
@@ -637,6 +805,9 @@ EQ_HIDDEN int eq_kernel_set = -1;   /* -1 by core type, 1 a55, 2 lq */
 #define EQ_KGB(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
 #define EQ_KGC(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
 #define EQ_KGX(R, L, S, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
+#define EQ_KSA(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *);
+#define EQ_KSB(R, L, M, U, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
+#define EQ_KSX(R, L, M, S, f) EQ_HIDDEN void f(const struct kargs *, int, float *, float *);
 #include "eq_a55.h"
 #include "eq_lq.h"
 #undef EQ_KRE
@@ -646,6 +817,9 @@ EQ_HIDDEN int eq_kernel_set = -1;   /* -1 by core type, 1 a55, 2 lq */
 #undef EQ_KGB
 #undef EQ_KGC
 #undef EQ_KGX
+#undef EQ_KSA
+#undef EQ_KSB
+#undef EQ_KSX
 typedef void (*gw_fn)(const struct kargs *, int, float *, float *);
 struct kset {
     struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int); } re[24];
@@ -654,6 +828,8 @@ struct kset {
     struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int, float *); } ga[16];
     struct { unsigned char nr, nl, mmse, u; gw_fn f; } gb[16], gc[16];
     struct { unsigned char nr, nl, s; void (*f)(const struct kargs *, int, float *); } gx[24];
+    struct { unsigned char nr, nl, mmse, u; void (*f)(const struct kargs *, int, float *); } sa[8];
+    struct { unsigned char nr, nl, mmse, u; gw_fn f; } sb[8], sx[16];
 };
 static const struct kset kset_a55 = {
     {
@@ -691,7 +867,24 @@ static const struct kset kset_a55 = {
 #include "eq_a55.h"
 #undef EQ_KGX
     },
+    {
+#define EQ_KSA(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KSA
+    },
+    {
+#define EQ_KSB(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KSB
+    },
+    {
+#define EQ_KSX(R, L, M, S, f) {R, L, M, S, f},
+#include "eq_a55.h"
+#undef EQ_KSX
+    },
 };
+/* the LDR Q set has no grouped kernels of its own: it uses the A55 ones,
+ * which are faster than the C path on the out-of-order models as well */
 static const struct kset kset_lq = {
     {
 #define EQ_KRE(R, L, M, U, f) {R, L, M, U, f},
@@ -710,27 +903,57 @@ static const struct kset kset_lq = {
     },
     {
 #define EQ_KGA(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KGA
     },
     {
 #define EQ_KGB(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KGB
     },
     {
 #define EQ_KGC(R, L, M, U, f) {R, L, M, U, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KGC
     },
     {
 #define EQ_KGX(R, L, S, f) {R, L, S, f},
-#include "eq_lq.h"
+#include "eq_a55.h"
 #undef EQ_KGX
+    },
+    {
+#define EQ_KSA(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KSA
+    },
+    {
+#define EQ_KSB(R, L, M, U, f) {R, L, M, U, f},
+#include "eq_a55.h"
+#undef EQ_KSB
+    },
+    {
+#define EQ_KSX(R, L, M, S, f) {R, L, M, S, f},
+#include "eq_a55.h"
+#undef EQ_KSX
     },
 };
 
 /* kernel set for the calling core: eq_kernel_set overrides (tests) */
+/* LDR Q set (out-of-order cores): the A55 grouped kernels only where they
+ * beat the C path on the Cortex-A78 and Neoverse-N1 models (README) */
+static int lq_grouped_ok(int NR, int NL, int S)
+{
+    if (eq_lq_grouped >= 0)
+        return eq_lq_grouped;
+    static const unsigned char ok[][3] = {
+#include "eq_lq_grouped.h"
+        {0, 0, 0}};
+    for (unsigned k = 0; ok[k][0]; k++)
+        if (ok[k][0] == NR && ok[k][1] == NL && ok[k][2] == S)
+            return 1;
+    return 0;
+}
+
 static const struct kset *kset_now(void)
 {
     int k = eq_kernel_set;
@@ -981,6 +1204,13 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
         a.nv[l] = nvar[l];
     }
 #if EQ_NEON && defined(EQ_HAVE_A55)
+    {   /* algorithm for 3-4 layer grouped channels: the set's choice */
+        const struct kset *k0 = kset_now();
+        for (unsigned k = 0; NL >= 3 && S % 4 == 0 && k0->sa[k].f; k++)
+            if (k0->sa[k].nr == NR && k0->sa[k].nl == NL &&
+                (k0 != &kset_lq || lq_grouped_ok(NR, NL, S)))
+                a.gshared = 1;
+    }
     if (eq_use_asm) {
         a.ks = kset_now();
         for (unsigned k = 0; a.ks->b[k].f; k++)
@@ -993,7 +1223,7 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
                 a.phase_a = a.ks->a[k].f;
                 a.phase_au = a.ks->a[k].u;
             }
-        if (S % 4 == 0 && !spr) {   /* grouped channel: W kernels and apply */
+        if (S % 4 == 0 && !spr && (a.ks != &kset_lq || lq_grouped_ok(NR, NL, S))) {   /* grouped */
             int gu = 1;
             for (unsigned k = 0; a.ks->gb[k].f; k++)
                 if (a.ks->gb[k].nr == NR && a.ks->gb[k].nl == NL && a.ks->gb[k].mmse == mmse) {
@@ -1010,9 +1240,23 @@ int dsp_eq_mimo(const struct dsp_eq_cfg *cfg, int n_re,
                     a.gw_c = a.ks->gc[k].f;
                     gu = a.ks->gc[k].u > gu ? a.ks->gc[k].u : gu;
                 }
-            if (NL > 1 && a.gw_b && !a.gw_a)
-                a.gw_b = NULL;   /* incomplete set: C */
             a.gw_u = gu;
+            for (unsigned k = 0; a.ks->sa[k].f; k++)   /* shared factors, 3-4 layers */
+                if (a.ks->sa[k].nr == NR && a.ks->sa[k].nl == NL && a.ks->sa[k].mmse == mmse) {
+                    a.gs_a = a.ks->sa[k].f;
+                    a.gs_u = a.ks->sa[k].u;
+                }
+            for (unsigned k = 0; a.ks->sb[k].f; k++)
+                if (a.ks->sb[k].nr == NR && a.ks->sb[k].nl == NL && a.ks->sb[k].mmse == mmse) {
+                    a.gs_b = a.ks->sb[k].f;
+                    a.gs_u = a.ks->sb[k].u > a.gs_u ? a.ks->sb[k].u : a.gs_u;
+                }
+            for (unsigned k = 0; a.ks->sx[k].f; k++)
+                if (a.ks->sx[k].nr == NR && a.ks->sx[k].nl == NL && a.ks->sx[k].mmse == mmse &&
+                    a.ks->sx[k].u == S) {
+                    a.gs_x = a.ks->sx[k].f;
+                    a.gs_m = S / 4;
+                }
             for (unsigned k = 0; a.ks->gx[k].f; k++)
                 if (a.ks->gx[k].nr == NR && a.ks->gx[k].nl == NL && a.ks->gx[k].s == S) {
                     a.gx = a.ks->gx[k].f;

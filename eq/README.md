@@ -69,6 +69,38 @@ or 2.62 with one channel matrix per PRB. Channel estimation per symbol,
 antenna and port (A55 llvm-mca): LS 6.8 cycles per pilot, linear
 interpolation 4.6 per subcarrier, noise estimate 10.7 per pilot.
 
+### fable-eq2 update (grouped path, 4x4)
+
+Measured A55 rules (llvm-mca A55 in brackets), cycles per RE, before -> after:
+
+| | before | after | ArmRAL 26.10 (inverse + solve, no Gram) |
+|---|---:|---:|---:|
+| 4x4 MMSE per RE | 162.0 (191.5) | **156.2** (190.8) | 156.4 (136.4) |
+| 4x4 ZF per RE | 151.0 | **144.8** | 156.4 |
+| 3x4 MMSE per RE | 108.8 | **100.0** | |
+| 2x2 MMSE, 4 REs per matrix | 22.3 (27.8) | 19.7 (23.1) | **18.8** (21.1) |
+| 2x4 MMSE, 4 REs per matrix | 34.6 | **32.6** | ~35 |
+| 4x4 MMSE, 4 REs per matrix | 92.3 (109.4) | 80.6 (86.6) | **66.8** (61.9) |
+| 2x2 / 4x4 MMSE, 12 REs per matrix | 15.8 / 66.7 | **14.8 / 59.4** | (not offered) |
+| 3x4 MMSE, 4 / 12 REs per matrix | 75.6 / 48.8 | **54.8 / 39.3** | |
+
+What changed: fused Gram + W kernels for 1-2 layers, an interleaved apply
+(Y wr by element + rev64(Y) (-wi, wi), no UZP/ZIP), and for 3-4 layers a
+shared-factor path (the group's LDL^H factors, one solve per RE vector,
+instead of forming W); phase kernels re-annealed. The LDR Q set (A78/N1)
+uses the A55 grouped kernels only where they beat the C path on both
+models (`src/eq_lq_grouped.h`: 4x4 with 4 REs per matrix), and the C
+path no longer writes the signed pairs it does not use. A78 / N1, cycles
+per RE, before -> after: 2x2 4 REs 20.1 / 10.7 -> 20.2 / 10.8, 12 REs
+14.3 / 7.6 -> 11.7 / 6.6; 4x4 4 REs 80.6 / 58.0 -> 73.5 / 51.4, 12 REs
+52.4 / 32.4 -> 42.0 / 28.2. ArmRAL keeps its lead with one channel matrix
+per 4 REs (2x2 by 5%, 4x4 by 20% on the measured rules, more on llvm-mca
+and the out-of-order models): its inverse + solve leave out the Gram
+matrix and G, which dsp_eq computes. Rejected: a 2x2-block (Schur) solve
+for 4x4 (two reciprocal chains, but loses precision for MMSE on the 30 dB
+correlated test), a split LDL^H / solve phase, W formation for 3-4 layers
+with 4 REs per matrix (four solves per group).
+
 ### Against ArmRAL 26.10
 
 ArmRAL has the pieces, not the whole: a batched Hermitian inverse and
