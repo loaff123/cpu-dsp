@@ -176,7 +176,47 @@ armral_status armral_fir_filter_cs16(uint32_t size, uint32_t taps, const armral_
 #if AC_NEON
     for (; n + 16 <= size; n += 16) {
         int32x4_t r0 = vdupq_n_s32(0), r1 = r0, r2 = r0, r3 = r0, i0 = r0, i1 = r0, i2 = r0, i3 = r0;
-        for (uint32_t t = 0; t < taps; t++) {
+        uint32_t t = 0;
+        /* eight taps per block: three LD2 of the input cover all eight
+         * windows (EXT), the taps load as planes and are used by lane;
+         * the per-tap order of the saturating sums is unchanged */
+        for (; t + 8 <= taps; t += 8) {
+            int16x8x2_t p0 = vld2q_s16((const int16_t *)(x + n + t));
+            int16x8x2_t p1 = vld2q_s16((const int16_t *)(x + n + t + 8));
+            int16x8x2_t p2 = vld2q_s16((const int16_t *)(x + n + t + 16));
+            int16x8x2_t bb = vld2q_s16((const int16_t *)(b + t));
+#define FIR16_TAP(U)                                                                         \
+    do {                                                                                     \
+        int16x8_t vr = vextq_s16(p0.val[0], p1.val[0], U), vi = vextq_s16(p0.val[1], p1.val[1], U); \
+        int16x8_t ur = vextq_s16(p1.val[0], p2.val[0], U), ui = vextq_s16(p1.val[1], p2.val[1], U); \
+        r0 = vqdmlal_laneq_s16(r0, vget_low_s16(vr), bb.val[0], U);                          \
+        r1 = vqdmlal_high_laneq_s16(r1, vr, bb.val[0], U);                                   \
+        r2 = vqdmlal_laneq_s16(r2, vget_low_s16(ur), bb.val[0], U);                          \
+        r3 = vqdmlal_high_laneq_s16(r3, ur, bb.val[0], U);                                   \
+        i0 = vqdmlal_laneq_s16(i0, vget_low_s16(vr), bb.val[1], U);                          \
+        i1 = vqdmlal_high_laneq_s16(i1, vr, bb.val[1], U);                                   \
+        i2 = vqdmlal_laneq_s16(i2, vget_low_s16(ur), bb.val[1], U);                          \
+        i3 = vqdmlal_high_laneq_s16(i3, ur, bb.val[1], U);                                   \
+        r0 = vqdmlsl_laneq_s16(r0, vget_low_s16(vi), bb.val[1], U);                          \
+        r1 = vqdmlsl_high_laneq_s16(r1, vi, bb.val[1], U);                                   \
+        r2 = vqdmlsl_laneq_s16(r2, vget_low_s16(ui), bb.val[1], U);                          \
+        r3 = vqdmlsl_high_laneq_s16(r3, ui, bb.val[1], U);                                   \
+        i0 = vqdmlal_laneq_s16(i0, vget_low_s16(vi), bb.val[0], U);                          \
+        i1 = vqdmlal_high_laneq_s16(i1, vi, bb.val[0], U);                                   \
+        i2 = vqdmlal_laneq_s16(i2, vget_low_s16(ui), bb.val[0], U);                          \
+        i3 = vqdmlal_high_laneq_s16(i3, ui, bb.val[0], U);                                   \
+    } while (0)
+            FIR16_TAP(0);
+            FIR16_TAP(1);
+            FIR16_TAP(2);
+            FIR16_TAP(3);
+            FIR16_TAP(4);
+            FIR16_TAP(5);
+            FIR16_TAP(6);
+            FIR16_TAP(7);
+#undef FIR16_TAP
+        }
+        for (; t < taps; t++) {
             int16x8x2_t v = vld2q_s16((const int16_t *)(x + n + t));
             int16x8x2_t u = vld2q_s16((const int16_t *)(x + n + 8 + t));
             int16_t br = b[t].re, bi = b[t].im;
