@@ -249,7 +249,45 @@ armral_status armral_cmplx_matmul_i16_32bit(uint16_t m, uint16_t n, uint16_t k,
                                             const armral_cmplx_int16_t *A,
                                             const armral_cmplx_int16_t *B, armral_cmplx_int16_t *C)
 {
-    for (uint32_t i = 0; i < m; i++) {
+    uint32_t i0 = 0;
+#if AC_NEON
+    /* two rows by eight columns: eight saturating chains (each keeps the
+     * per-term order re += ar br, re -= ai bi; im += ar bi, im += ai br),
+     * A read as (re, im) pairs by lane */
+    for (; i0 + 2 <= m && n % 8 == 0 && k % 2 == 0; i0 += 2)
+        for (uint32_t j = 0; j < n; j += 8) {
+            int32x4_t r[2][2], q[2][2];
+            for (int u = 0; u < 2; u++)
+                r[u][0] = r[u][1] = q[u][0] = q[u][1] = vdupq_n_s32(0);
+            const int16_t *a0 = (const int16_t *)(A + (size_t)i0 * k), *a1 = a0 + 2 * k;
+            for (uint32_t t = 0; t < k; t += 2) {
+                int16x4_t av[2] = {vld1_s16(a0 + 2 * t), vld1_s16(a1 + 2 * t)};
+#define GEMM32_STEP(T, LR, LI)                                                              \
+    do {                                                                                    \
+        int16x8x2_t b = vld2q_s16((const int16_t *)(B + (size_t)(T) * n + j));              \
+        for (int u = 0; u < 2; u++) {                                                       \
+            r[u][0] = vqdmlal_lane_s16(r[u][0], vget_low_s16(b.val[0]), av[u], LR);         \
+            r[u][1] = vqdmlal_high_lane_s16(r[u][1], b.val[0], av[u], LR);                  \
+            q[u][0] = vqdmlal_lane_s16(q[u][0], vget_low_s16(b.val[1]), av[u], LR);         \
+            q[u][1] = vqdmlal_high_lane_s16(q[u][1], b.val[1], av[u], LR);                  \
+            r[u][0] = vqdmlsl_lane_s16(r[u][0], vget_low_s16(b.val[1]), av[u], LI);         \
+            r[u][1] = vqdmlsl_high_lane_s16(r[u][1], b.val[1], av[u], LI);                  \
+            q[u][0] = vqdmlal_lane_s16(q[u][0], vget_low_s16(b.val[0]), av[u], LI);         \
+            q[u][1] = vqdmlal_high_lane_s16(q[u][1], b.val[0], av[u], LI);                  \
+        }                                                                                   \
+    } while (0)
+                GEMM32_STEP(t, 0, 1);
+                GEMM32_STEP(t + 1, 2, 3);
+#undef GEMM32_STEP
+            }
+            for (int u = 0; u < 2; u++) {
+                int16x8x2_t o = {{vqshrn_high_n_s32(vqshrn_n_s32(r[u][0], 16), r[u][1], 16),
+                                  vqshrn_high_n_s32(vqshrn_n_s32(q[u][0], 16), q[u][1], 16)}};
+                vst2q_s16((int16_t *)(C + (size_t)(i0 + u) * n + j), o);
+            }
+        }
+#endif
+    for (uint32_t i = i0; i < m; i++) {
         uint32_t j = 0;
 #if AC_NEON
         for (; j + 8 <= n; j += 8) {
@@ -411,6 +449,27 @@ static void mv_f32(const struct mv_layout *L, uint32_t m, uint32_t n)
     uint32_t q = 0;
 #if AC_NEON
     /* four consecutive vectors per step; contiguous layouts only */
+    if (!L->pa32 && L->nv % 4 == 0 && m % 4 == 0)
+        /* several vectors per matrix: four rows per pass, each A element
+         * one 64-bit load used by element (FMLA by lane: no dup) */
+        for (; q + 4 <= nq; q += 4) {
+            uint32_t b = q / L->nv;
+            for (uint32_t r = 0; r < m; r += 4) {
+                float32x4_t sr[4], si[4];
+                for (int k = 0; k < 4; k++)
+                    sr[k] = si[k] = vdupq_n_f32(0);
+                for (uint32_t c = 0; c < n; c++) {
+                    float32x4x2_t x = vld2q_f32((const float *)(L->x32 + (size_t)c * nq + q));
+                    for (int k = 0; k < 4; k++) {
+                        float32x2_t a = vld1_f32((const float *)(L->a32 + (size_t)((r + k) * n + c) * L->nm + b));
+                        sr[k] = vfmsq_lane_f32(vfmaq_lane_f32(sr[k], x.val[0], a, 0), x.val[1], a, 1);
+                        si[k] = vfmaq_lane_f32(vfmaq_lane_f32(si[k], x.val[1], a, 0), x.val[0], a, 1);
+                    }
+                }
+                for (int k = 0; k < 4; k++)
+                    vst2q_f32((float *)(L->y32 + (size_t)(r + k) * nq + q), (float32x4x2_t){{sr[k], si[k]}});
+            }
+        }
     if (!L->pa32 && (L->nv == 1 || L->nv % 4 == 0))
         for (; q + 4 <= nq; q += 4) {
             uint32_t b = q / L->nv;

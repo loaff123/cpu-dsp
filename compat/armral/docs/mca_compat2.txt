@@ -1,0 +1,11 @@
+family       case                                         insns c/A | A55 cyc cpu-dsp/ArmRAL | A78 cyc cpu-dsp/ArmRAL |  N1 cyc cpu-dsp/ArmRAL | A55hw cyc cpu-dsp/ArmRAL
+Matrix       cmplx_matmul_i16_32bit 8x8x8                  0.58 |      1043/1403      1.35x |       569/590       1.04x |       555/585       1.05x |       898/1022      1.14x
+Matrix       cmplx_mat_vec_mult_batch_f32 12x4 4x4         0.90 |      2617/3392      1.30x |      1268/1556      1.23x |       677/784       1.16x |      2102/3101      1.48x
+Inverse      hermitian_mat_inverse_f32 4x4                 1.67 |       307/243       0.79x |       304/296       0.97x |       178/140       0.79x |       265/213       0.80x
+Inverse      hermitian_mat_inverse_f32 8x8                 1.39 |      1431/2097      1.47x |       985/1119      1.14x |       631/634       1.00x |      1440/2078      1.44x
+Inverse      hermitian_mat_inverse_f32 16x16               1.42 |     12391/15966     1.29x |      6872/7178      1.04x |      4451/4351      0.98x |     11476/16493     1.44x
+Inverse      mat_inverse_f32 4x4                           0.99 |       307/260       0.85x |       304/332       1.09x |       178/148       0.83x |       265/277       1.05x
+Inverse      hermitian_mat_inverse_batch_f32 48x 4x4       1.27 |      5327/4460      0.84x |      5107/4529      0.89x |      3214/2382      0.74x |      4910/5352      1.09x
+Inverse      pseudo_inverse_direct_f32 4x32                1.85 |      4859/2715      0.56x |      2058/1510      0.73x |      1287/1000      0.78x |      4011/2631      0.66x
+Solve        solve_4x4_f32 96 subcarriers                  1.14 |      4458/3868      0.87x |      2711/2730      1.01x |      1869/1707      0.91x |      4000/3935      0.98x
+FIR          fir_filter_cs16 1024 x 16 taps                1.07 |     30565/28743     0.94x |     16502/16562     1.00x |     16550/16553     1.00x |     26898/25009     0.93x

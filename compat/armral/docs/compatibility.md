@@ -77,9 +77,8 @@ double-precision reference and requires cpu-dsp's relative error to be at
 most 1.25 times ArmRAL's (or below a floor near float epsilon); in practice
 cpu-dsp is as accurate or more accurate everywhere. float16 functions
 compute in float32 and round once, so they are typically several times more
-accurate than ArmRAL's float16 arithmetic. The single-matrix Hermitian
-inverse returns an exactly Hermitian matrix; batched inverses are Hermitian
-to rounding.
+accurate than ArmRAL's float16 arithmetic. Hermitian inverses are
+Hermitian to rounding (not symmetrised afterwards).
 
 ## FFT
 

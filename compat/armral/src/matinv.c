@@ -20,6 +20,9 @@ static inline cf c_add(cf a, cf b) { return (cf){a.re + b.re, a.im + b.im}; }
 static inline cf c_sub(cf a, cf b) { return (cf){a.re - b.re, a.im - b.im}; }
 static inline cf c_mul(cf a, cf b) { return (cf){a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re}; }
 static inline cf c_neg(cf a) { return (cf){-a.re, -a.im}; }
+static inline cf c_mac(cf a, cf x, cf y) { return (cf){a.re + x.re * y.re - x.im * y.im, a.im + x.re * y.im + x.im * y.re}; }
+static inline cf c_msub(cf a, cf x, cf y) { return (cf){a.re - x.re * y.re + x.im * y.im, a.im - x.re * y.im - x.im * y.re}; }
+static inline cf c_nmul(cf x, cf y) { return (cf){x.im * y.im - x.re * y.re, -(x.re * y.im) - x.im * y.re}; }
 static inline cf c_rcp(cf a)
 {
     float d = 1.0f / (a.re * a.re + a.im * a.im);
@@ -30,6 +33,9 @@ static inline cv v_add(cv a, cv b) { return (cv){a.re + b.re, a.im + b.im}; }
 static inline cv v_sub(cv a, cv b) { return (cv){a.re - b.re, a.im - b.im}; }
 static inline cv v_mul(cv a, cv b) { return (cv){a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re}; }
 static inline cv v_neg(cv a) { return (cv){-a.re, -a.im}; }
+static inline cv v_mac(cv a, cv x, cv y) { return (cv){a.re + x.re * y.re - x.im * y.im, a.im + x.re * y.im + x.im * y.re}; }
+static inline cv v_msub(cv a, cv x, cv y) { return (cv){a.re - x.re * y.re + x.im * y.im, a.im - x.re * y.im - x.im * y.re}; }
+static inline cv v_nmul(cv x, cv y) { return (cv){x.im * y.im - x.re * y.re, -(x.re * y.im) - x.im * y.re}; }
 static inline cv v_rcp(cv a)
 {
     v4f m = a.re * a.re + a.im * a.im;
@@ -51,6 +57,11 @@ static inline cv v_rcp(cv a)
 #define mul c_mul
 #define neg c_neg
 #define rcp c_rcp
+#define mac c_mac
+#define msub c_msub
+#define nmul c_nmul
+#define NMUL2 s_nmul2
+#define MSUB2 s_msub2
 #define INV2 s_inv2
 #define INV3 s_inv3
 #define INV4 s_inv4
@@ -62,6 +73,11 @@ static inline cv v_rcp(cv a)
 #undef mul
 #undef neg
 #undef rcp
+#undef mac
+#undef msub
+#undef nmul
+#undef NMUL2
+#undef MSUB2
 #undef INV2
 #undef INV3
 #undef INV4
@@ -72,6 +88,11 @@ static inline cv v_rcp(cv a)
 #define mul v_mul
 #define neg v_neg
 #define rcp v_rcp
+#define mac v_mac
+#define msub v_msub
+#define nmul v_nmul
+#define NMUL2 v_nmul2
+#define MSUB2 v_msub2
 #define INV2 v_inv2
 #define INV3 v_inv3
 #define INV4 v_inv4
@@ -83,6 +104,11 @@ static inline cv v_rcp(cv a)
 #undef mul
 #undef neg
 #undef rcp
+#undef mac
+#undef msub
+#undef nmul
+#undef NMUL2
+#undef MSUB2
 
 static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst);
 
@@ -99,8 +125,8 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
         memcpy(R + i * h, a + (i + h) * n, sizeof(armral_cmplx_f32_t) * h);
         memcpy(S + i * h, a + (i + h) * n + h, sizeof(armral_cmplx_f32_t) * h);
     }
-    if (h == 4) {
-        inverse1(4, P, Pi);
+    if (h <= 8) {
+        inverse1(h, P, Pi);
     } else {
         schur_inverse(h, P, Pi);
     }
@@ -111,8 +137,8 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
         S[i].re -= T[i].re;
         S[i].im -= T[i].im;
     }
-    if (h == 4) {
-        inverse1(4, S, Si);
+    if (h <= 8) {
+        inverse1(h, S, Si);
     } else {
         schur_inverse(h, S, Si);
     }
@@ -130,102 +156,161 @@ static void schur_inverse(uint32_t n, const armral_cmplx_f32_t *a, armral_cmplx_
 }
 
 #if AC_NEON
-/* 4x4 by Gauss-Jordan with partial pivoting on [A | I], rows of 8 complex
- * values held as re / im planes of two float32x4 each. */
-static void neon_inv4(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+/* In-place Gauss-Jordan without pivoting (as ArmRAL's closed forms), rows
+ * as re / im planes in registers. Step k: p = 1 / a_kk; row k is set to
+ * (1 at k) then scaled by p; every other row i loses f_i = a_ik times row
+ * k after its lane k is cleared, which leaves -f_i p there. After n steps
+ * the matrix holds its inverse. */
+static inline void gj_rcp(float32x4_t r, float32x4_t i, float32x4_t *pr, float32x4_t *pi)
 {
-    float R[4][8], I[4][8];
+    /* one scalar divide: shorter than an estimate with two Newton steps on
+     * this chain (13 vs 20 cycles on the A55) and exact */
+    float rr = vgetq_lane_f32(r, 0), ii = vgetq_lane_f32(i, 0);
+    float e = 1.0f / (rr * rr + ii * ii);
+    *pr = vdupq_n_f32(rr * e);
+    *pi = vdupq_n_f32(-ii * e);
+}
+
+#define GJ_ROW_SCALE(R, I, pr, pi)                                                  \
+    do {                                                                            \
+        float32x4_t nr_ = vfmsq_f32(vmulq_f32(R, pr), I, pi);                       \
+        I = vfmaq_f32(vmulq_f32(I, pr), R, pi);                                     \
+        R = nr_;                                                                    \
+    } while (0)
+/* row (R, I) -= f * (KR, KI), f = lane L of (FR, FI) */
+#define GJ_ROW_SUB(R, I, KR, KI, FR, FI, L)                                         \
+    do {                                                                            \
+        R = vfmaq_laneq_f32(vfmsq_laneq_f32(R, KR, FR, L), KI, FI, L);              \
+        I = vfmsq_laneq_f32(vfmsq_laneq_f32(I, KI, FR, L), KR, FI, L);              \
+    } while (0)
+
+__attribute__((noinline)) static void gj4(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+{
+    float32x4_t R[4], I[4];
     for (int r = 0; r < 4; r++) {
         float32x4x2_t v = vld2q_f32((const float *)(a + 4 * r));
-        vst1q_f32(R[r], v.val[0]);
-        vst1q_f32(I[r], v.val[1]);
-        float32x4_t e = vdupq_n_f32(0);
-        vst1q_f32(R[r] + 4, e);
-        vst1q_f32(I[r] + 4, e);
-        R[r][4 + r] = 1;
+        R[r] = v.val[0];
+        I[r] = v.val[1];
     }
-    int perm[4] = {0, 1, 2, 3};
-    for (int c = 0; c < 4; c++) {
-        int p = c;
-        float best = R[perm[c]][c] * R[perm[c]][c] + I[perm[c]][c] * I[perm[c]][c];
-        for (int r = c + 1; r < 4; r++) {
-            float v = R[perm[r]][c] * R[perm[r]][c] + I[perm[r]][c] * I[perm[r]][c];
-            if (v > best) {
-                best = v;
-                p = r;
-            }
+#define GJ4_STEP(K)                                                                 \
+    do {                                                                            \
+        float32x4_t pr, pi;                                                         \
+        gj_rcp(vdupq_laneq_f32(R[K], K), vdupq_laneq_f32(I[K], K), &pr, &pi);       \
+        R[K] = vsetq_lane_f32(1.0f, R[K], K);                                       \
+        I[K] = vsetq_lane_f32(0.0f, I[K], K);                                       \
+        GJ_ROW_SCALE(R[K], I[K], pr, pi);                                           \
+        _Pragma("GCC unroll 8") for (int i = 0; i < 4; i++) {                       \
+            if (i == K)                                                             \
+                continue;                                                           \
+            float32x4_t fr = R[i], fi = I[i];                                       \
+            R[i] = vsetq_lane_f32(0.0f, R[i], K);                                   \
+            I[i] = vsetq_lane_f32(0.0f, I[i], K);                                   \
+            GJ_ROW_SUB(R[i], I[i], R[K], I[K], fr, fi, K);                          \
+        }                                                                           \
+    } while (0)
+    GJ4_STEP(0);
+    GJ4_STEP(1);
+    GJ4_STEP(2);
+    GJ4_STEP(3);
+#undef GJ4_STEP
+    for (int r = 0; r < 4; r++)
+        vst2q_f32((float *)(o + 4 * r), (float32x4x2_t){{R[r], I[r]}});
+}
+
+/* 8x8: rows of two vectors per plane */
+__attribute__((noinline)) static void gj8(const armral_cmplx_f32_t *a, armral_cmplx_f32_t *o)
+{
+    float32x4_t R[8][2], I[8][2];
+    _Pragma("GCC unroll 8") for (int r = 0; r < 8; r++)
+        _Pragma("GCC unroll 2") for (int h = 0; h < 2; h++) {
+            float32x4x2_t v = vld2q_f32((const float *)(a + 8 * r + 4 * h));
+            R[r][h] = v.val[0];
+            I[r][h] = v.val[1];
         }
-        int t = perm[c];
-        perm[c] = perm[p];
-        perm[p] = t;
-        const int pc = perm[c];
-        /* pivot row times 1 / pivot */
-        float d = 1.0f / best, pr = R[pc][c] * d, pi = -I[pc][c] * d;
-        for (int h = 0; h < 8; h += 4) {
-            float32x4_t xr = vld1q_f32(R[pc] + h), xi = vld1q_f32(I[pc] + h);
-            vst1q_f32(R[pc] + h, vfmsq_n_f32(vmulq_n_f32(xr, pr), xi, pi));
-            vst1q_f32(I[pc] + h, vfmaq_n_f32(vmulq_n_f32(xi, pr), xr, pi));
-        }
-        for (int q = 0; q < 4; q++) {
-            if (q == c)
-                continue;
-            const int r = perm[q];
-            float fr = R[r][c], fi = I[r][c];
-            for (int h = 0; h < 8; h += 4) {
-                float32x4_t yr = vld1q_f32(R[pc] + h), yi = vld1q_f32(I[pc] + h);
-                float32x4_t xr = vld1q_f32(R[r] + h), xi = vld1q_f32(I[r] + h);
-                xr = vfmaq_n_f32(vfmsq_n_f32(xr, yr, fr), yi, fi);
-                xi = vfmsq_n_f32(vfmsq_n_f32(xi, yi, fr), yr, fi);
-                vst1q_f32(R[r] + h, xr);
-                vst1q_f32(I[r] + h, xi);
-            }
-        }
-    }
-    for (int q = 0; q < 4; q++) {
-        float32x4x2_t v = {{vld1q_f32(R[perm[q]] + 4), vld1q_f32(I[perm[q]] + 4)}};
-        vst2q_f32((float *)(o + 4 * q), v);
-    }
+#define GJ8_STEP(K)                                                                 \
+    do {                                                                            \
+        enum { H = (K) / 4, L = (K) % 4 };                                          \
+        float32x4_t pr, pi;                                                         \
+        gj_rcp(vdupq_laneq_f32(R[K][H], L), vdupq_laneq_f32(I[K][H], L), &pr, &pi); \
+        R[K][H] = vsetq_lane_f32(1.0f, R[K][H], L);                                 \
+        I[K][H] = vsetq_lane_f32(0.0f, I[K][H], L);                                 \
+        GJ_ROW_SCALE(R[K][0], I[K][0], pr, pi);                                     \
+        GJ_ROW_SCALE(R[K][1], I[K][1], pr, pi);                                     \
+        _Pragma("GCC unroll 8") for (int i = 0; i < 8; i++) {                       \
+            if (i == K)                                                             \
+                continue;                                                           \
+            float32x4_t fr = R[i][H], fi = I[i][H];                                 \
+            R[i][H] = vsetq_lane_f32(0.0f, R[i][H], L);                             \
+            I[i][H] = vsetq_lane_f32(0.0f, I[i][H], L);                             \
+            GJ_ROW_SUB(R[i][0], I[i][0], R[K][0], I[K][0], fr, fi, L);              \
+            GJ_ROW_SUB(R[i][1], I[i][1], R[K][1], I[K][1], fr, fi, L);              \
+        }                                                                           \
+    } while (0)
+    GJ8_STEP(0);
+    GJ8_STEP(1);
+    GJ8_STEP(2);
+    GJ8_STEP(3);
+    GJ8_STEP(4);
+    GJ8_STEP(5);
+    GJ8_STEP(6);
+    GJ8_STEP(7);
+#undef GJ8_STEP
+    _Pragma("GCC unroll 8") for (int r = 0; r < 8; r++)
+        _Pragma("GCC unroll 2") for (int h = 0; h < 2; h++)
+            vst2q_f32((float *)(o + 8 * r + 4 * h), (float32x4x2_t){{R[r][h], I[r][h]}});
 }
 #endif
 
-static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst)
+/* 2x2, 3x3 (and 4x4 without NEON) by the scalar closed forms */
+__attribute__((noinline)) static void small_inverse(uint32_t size, const armral_cmplx_f32_t *src,
+                                                    armral_cmplx_f32_t *dst)
 {
     cf a[16], o[16];
+    for (uint32_t i = 0; i < size * size; i++)
+        a[i] = (cf){src[i].re, src[i].im};
+    if (size == 2) s_inv2(a, o);
+    else if (size == 3) s_inv3(a, o);
+    else s_inv4(a, o);
+    for (uint32_t i = 0; i < size * size; i++) {
+        dst[i].re = o[i].re;
+        dst[i].im = o[i].im;
+    }
+}
+
+__attribute__((noinline)) static void inverse16(const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst,
+                                                uint32_t size)
+{
+    if (src == dst) {
+        armral_cmplx_f32_t t[256];
+        memcpy(t, src, sizeof(armral_cmplx_f32_t) * size * size);
+        schur_inverse(size, t, dst);
+    } else {
+        schur_inverse(size, src, dst);
+    }
+}
+
+static armral_status inverse1(uint32_t size, const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst)
+{
     switch (size) {
 #if AC_NEON
     case 4:
-        if (src == dst) {
-            armral_cmplx_f32_t t[16];
-            memcpy(t, src, sizeof t);
-            neon_inv4(t, dst);
-        } else {
-            neon_inv4(src, dst);
-        }
+        gj4(src, dst);                   /* in place is fine: loads come first */
+        return ARMRAL_SUCCESS;
+    case 8:
+        gj8(src, dst);
         return ARMRAL_SUCCESS;
 #else
     case 4:
 #endif
     case 2: case 3:
-        for (uint32_t i = 0; i < size * size; i++)
-            a[i] = (cf){src[i].re, src[i].im};
-        if (size == 2) s_inv2(a, o);
-        else if (size == 3) s_inv3(a, o);
-        else s_inv4(a, o);
-        for (uint32_t i = 0; i < size * size; i++) {
-            dst[i].re = o[i].re;
-            dst[i].im = o[i].im;
-        }
+        small_inverse(size, src, dst);
         return ARMRAL_SUCCESS;
-    case 8: case 16: {
-        if (src == dst) {
-            armral_cmplx_f32_t t[256];
-            memcpy(t, src, sizeof(armral_cmplx_f32_t) * size * size);
-            schur_inverse(size, t, dst);
-        } else {
-            schur_inverse(size, src, dst);
-        }
+#if !AC_NEON
+    case 8:
+#endif
+    case 16:
+        inverse16(src, dst, size);
         return ARMRAL_SUCCESS;
-    }
     }
     return ARMRAL_ARGUMENT_ERROR;
 }
@@ -236,27 +321,11 @@ armral_status armral_cmplx_mat_inverse_f32(uint32_t size, const armral_cmplx_f32
     return inverse1(size, p_src, p_dst);
 }
 
-/* Hermitian input: same elimination, result made exactly Hermitian. */
-static void herm_fix(uint32_t n, armral_cmplx_f32_t *o)
-{
-    for (uint32_t i = 0; i < n; i++) {
-        o[i * n + i].im = 0;
-        for (uint32_t j = i + 1; j < n; j++) {
-            armral_cmplx_f32_t *u = &o[i * n + j], *l = &o[j * n + i];
-            float re = 0.5f * (u->re + l->re), im = 0.5f * (u->im - l->im);
-            u->re = re; u->im = im;
-            l->re = re; l->im = -im;
-        }
-    }
-}
-
 armral_status armral_cmplx_hermitian_mat_inverse_f32(uint32_t size, const armral_cmplx_f32_t *p_src,
                                                      armral_cmplx_f32_t *p_dst)
 {
-    armral_status s = inverse1(size, p_src, p_dst);
-    if (s == ARMRAL_SUCCESS)
-        herm_fix(size, p_dst);
-    return s;
+    /* same elimination; the result is Hermitian to rounding */
+    return inverse1(size, p_src, p_dst);
 }
 
 armral_status armral_cmplx_hermitian_mat_inverse_f16(uint32_t size, const armral_cmplx_f16_t *p_src,
@@ -278,6 +347,12 @@ armral_status armral_cmplx_hermitian_mat_inverse_f16(uint32_t size, const armral
 }
 
 /* ---- batches: element e of matrix b at src[e * nm + b], or ps[e][b] ---- */
+#if AC_NEON && defined(__aarch64__)
+/* four 4x4 inverses, one per lane (src/matinv_a55.S, generated) */
+void ac_inv4x4_x4_a55(const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst, long stride);
+void ac_inv4x4h_x4_a55(const armral_cmplx_f32_t *src, armral_cmplx_f32_t *dst, long stride);
+#endif
+
 static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t *src,
                            armral_cmplx_f32_t *dst, const armral_cmplx_f32_t **ps,
                            armral_cmplx_f32_t **pd, int herm)
@@ -288,6 +363,14 @@ static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t 
 #define SRC(e, b) (ps ? ps[e][b] : src[(size_t)(e) * nm + (b)])
 #define DST(e, b) (*(pd ? &pd[e][b] : &dst[(size_t)(e) * nm + (b)]))
     uint32_t b = 0;
+#if AC_NEON && defined(__aarch64__)
+    if (size == 4 && !ps && !pd) {
+        void (*k)(const armral_cmplx_f32_t *, armral_cmplx_f32_t *, long) =
+            herm ? ac_inv4x4h_x4_a55 : ac_inv4x4_x4_a55;
+        for (; b + 4 <= nm; b += 4)
+            k(src + b, dst + b, (long)nm * 8);
+    }
+#endif
     for (; b + 4 <= nm; b += 4) {
         cv a[16], o[16];
 #if AC_NEON
@@ -327,7 +410,6 @@ static armral_status batch(uint32_t nm, uint32_t size, const armral_cmplx_f32_t 
         for (uint32_t e = 0; e < ne; e++)
             DST(e, b) = o[e];
     }
-    (void)herm;                          /* closed forms keep Hermitian inputs Hermitian to rounding */
 #undef SRC
 #undef DST
     return ARMRAL_SUCCESS;
