@@ -45,6 +45,31 @@ static armral_status solve(uint32_t nl, uint32_t na, uint32_t nsc, uint32_t per_
             yr[a] = vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(v.val[0])), ys[a]);
             yi[a] = vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(v.val[1])), ys[a]);
         }
+        if (per_g == 4) {
+            /* one G per four subcarriers: scalar loads used by element
+             * (64-bit loads pair with the FMAs; LD1R would block ASIMD) */
+            const float *pr = gr + sc / 4, *pi = gi + sc / 4;
+            float32x4_t ar[4], ai[4];
+            /* antenna outer, layers inner: 2 nl independent FMA chains */
+            for (uint32_t a = 0; a < na; a++)
+                for (uint32_t l = 0; l < nl; l++) {
+                    const uint32_t e = (l * na + a) * gstride;
+                    float32x2_t g = vset_lane_f32(pi[e], vld1_dup_f32(pr + e), 1);
+                    if (a == 0) {
+                        ar[l] = vfmsq_lane_f32(vmulq_lane_f32(yr[0], g, 0), yi[0], g, 1);
+                        ai[l] = vfmaq_lane_f32(vmulq_lane_f32(yr[0], g, 1), yi[0], g, 0);
+                    } else {
+                        ar[l] = vfmsq_lane_f32(vfmaq_lane_f32(ar[l], yr[a], g, 0), yi[a], g, 1);
+                        ai[l] = vfmaq_lane_f32(vfmaq_lane_f32(ai[l], yr[a], g, 1), yi[a], g, 0);
+                    }
+                }
+            for (uint32_t l = 0; l < nl; l++) {
+                int16x4x2_t o = {{vqmovn_s32(vcvtq_s32_f32(vmulq_n_f32(ar[l], mult))),
+                                  vqmovn_s32(vcvtq_s32_f32(vmulq_n_f32(ai[l], mult)))}};
+                vst2_s16(x + l * xstride + 2 * sc, o);
+            }
+            continue;
+        }
         for (uint32_t l = 0; l < nl; l++) {
             float32x4_t ar = vdupq_n_f32(0), ai = ar;
             for (uint32_t a = 0; a < na; a++) {
