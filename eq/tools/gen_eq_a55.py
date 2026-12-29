@@ -45,6 +45,7 @@ CB = 16         # blocks of four channel groups per chunk of the grouped path (e
 GBQ = os.environ.get('EQ_GBQ', '1') == '1'   # GB2: LDR Q for the L buffer (no GPR temporaries)
 GBSTAG = float(os.environ.get('EQ_GBSTAG', '0.9'))   # W kernel: solve r after this share of r-1
 GXI = os.environ.get('EQ_GXI', '1') == '1'   # interleaved apply (signed W pairs)
+GSSTAG = float(os.environ.get('EQ_GSSTAG', '0.5'))   # shared-factor apply: vector overlap
 GXSTAG = float(os.environ.get('EQ_GXSTAG', '0.9'))   # apply kernel: vector v after this share of v-1   # phase A: matched-filter layers in the Gram pass   # two-vector phase-B kernels   # llvm-mca-evaluated moves per kernel
 
 
@@ -617,7 +618,7 @@ def planar_np(NR, NL):
     return 2 * NR * (NL + 1)
 
 
-def stage_a1(g, NR, NL, MMSE, C, u, direct=False, mf=True):
+def stage_a1(g, NR, NL, MMSE, C, u, direct=False, mf=True, hstore=None):
     """Gram matrix and matched filter from planar (deinterleaved) inputs,
     streamed antenna by antenna: pass 1 updates all Gram accumulators
     (NL^2 vectors) from one antenna row of H at a time, pass 2 the matched
@@ -671,6 +672,11 @@ def stage_a1(g, NR, NL, MMSE, C, u, direct=False, mf=True):
         o = 2 if Z1 else 0
         hr = [v[o + 2 * l] for l in range(NL)]
         hi = [v[o + 2 * l + 1] for l in range(NL)]
+        if hstore:   # GAH: the planes of H for the shared-factor apply
+            for l in range(NL):
+                k = r * NL + l
+                g.ops.append(dict(mn='str', dst=[], src=[hr[l], 'P'], off=16 * (u * hstore + 2 * k)))
+                g.ops.append(dict(mn='str', dst=[], src=[hi[l], 'P'], off=16 * (u * hstore + 2 * k + 1)))
         for i in range(NL):
             if r == 0:
                 d = g.mul(hr[i], hr[i])
@@ -874,6 +880,80 @@ def stage_gb2(g, NR, NL, MMSE, C, u):
         prev = start
 
 
+def stage_gs(g, NR, NL, MMSE, m, u):
+    """Shared-factor apply (eq_mimo.c grp_s_apply): per RE vector of group j,
+    z = H^H y and x = A^-1 z with the group's L, by element; the arithmetic
+    of matched() and ldl_solve() with the coefficient in lane 0."""
+    WK, LK = w_keys(NR, NL), gl_keys(NL, MMSE)
+    K, NLL, NH = len(WK), len(LK), 2 * NR * NL
+    lidx = {k: i for i, k in enumerate(LK)}
+    prev = None
+    for j in range(4):
+        for t in range(m):
+            v = j * m + t
+            start = len(g.ops)
+            yr, yi = [None] * NR, [None] * NR
+            for r in range(NR):
+                yr[r], yi[r] = g.load('Y%d' % r, 32 * (4 * m * u + v))
+            if prev is not None:   # vector v's loads after GSSTAG of vector v-1 (creation order)
+                dep = prev[0] + int(GSSTAG * (start - prev[0]))
+                for i in range(start, len(g.ops)):
+                    g.ops[i]['after'] = list(g.ops[i].get('after', [])) + [dep]
+
+            def cf(ptr, off):
+                here = len(g.ops)
+                o_ = g.op('ldrs', [ptr], off=off + 4 * j)
+                if here > 8:
+                    g.ops[-1]['after'] = [here - 8]
+                return o_
+            hc = lambda k, c: cf('P', 16 * (u * NH + 2 * k + c))
+            lc = lambda name: cf('L', 16 * (u * NLL + lidx[name]))
+            # z = H^H y (matched)
+            zr, zi = [None] * NL, [None] * NL
+            for l in range(NL):
+                h0r, h0i = hc(l, 0), hc(l, 1)
+                sr, si = g.mul_e(yr[0], h0r), g.mul_e(yi[0], h0r)
+                sr = g.fma_e(sr, yi[0], h0i)
+                si = g.fms_e(si, yr[0], h0i)
+                for r in range(1, NR):
+                    a_r, a_i = hc(r * NL + l, 0), hc(r * NL + l, 1)
+                    sr = g.fma_e(sr, yr[r], a_r)
+                    sr = g.fma_e(sr, yi[r], a_i)
+                    si = g.fma_e(si, yi[r], a_r)
+                    si = g.fms_e(si, yr[r], a_i)
+                zr[l], zi[l] = sr, si
+            # ldl_solve with by-element coefficients
+            wr, wi = list(zr), list(zi)
+            for i in range(1, NL):
+                for k in range(i):
+                    l_r, l_i = lc('lr%d%d' % (i, k)), lc('li%d%d' % (i, k))
+                    wr[i] = g.fms_e(wr[i], wr[k], l_r)
+                    wr[i] = g.fma_e(wr[i], wi[k], l_i)
+                    wi[i] = g.fms_e(wi[i], wi[k], l_r)
+                    wi[i] = g.fms_e(wi[i], wr[k], l_i)
+            for i in range(NL):
+                rdi = lc('rd%d' % i)
+                wr[i], wi[i] = g.mul_e(wr[i], rdi), g.mul_e(wi[i], rdi)
+            for i in range(NL - 2, -1, -1):
+                for k in range(i + 1, NL):
+                    l_r, l_i = lc('lr%d%d' % (k, i)), lc('li%d%d' % (k, i))
+                    wr[i] = g.fms_e(wr[i], wr[k], l_r)
+                    wr[i] = g.fms_e(wr[i], wi[k], l_i)
+                    wi[i] = g.fms_e(wi[i], wi[k], l_r)
+                    wi[i] = g.fma_e(wi[i], wr[k], l_i)
+            first_store = None
+            for l in range(NL):
+                if MMSE:
+                    scl = lc('sc%d' % l)
+                    wr[l], wi[l] = g.mul_e(wr[l], scl), g.mul_e(wi[l], scl)
+                g.store('X%d' % l, 32 * (4 * m * u + v), wr[l], wi[l])
+                if first_store is None:
+                    first_store = len(g.ops) - 1
+                nvv = g.op('ld1r', ['W'], off=16 * (u * K + WK.index('nv%d' % l)) + 4 * j)
+                g.store1('N%d' % l, 16 * (4 * m * u + v), nvv)
+            prev = (start,)
+
+
 def stage_gx2(g, NR, NL, m, u):
     """Interleaved apply: per q register of y (2 REs), X_l = sum_r Y_r wr_lr[j]
     (by element) + rev64(Y_r) (-wi_lr, wi_lr) (pair loaded with LD1R .2d);
@@ -1014,6 +1094,14 @@ def build_phase(NR, NL, MMSE, U, phase, m=1):
         if phase == 'GB1':
             stage_gb1(g, NR, NL, MMSE, C, u)
             continue
+        if phase == 'GAH':
+            o = stage_a1(g, NR, NL, MMSE, C, u, direct=True, mf=False, hstore=2 * NR * NL)
+            for k, name in enumerate(gram_keys(NL)):
+                g.store1('B', 16 * (u * len(gram_keys(NL)) + k), o[name])
+            continue
+        if phase == 'GS':
+            stage_gs(g, NR, NL, MMSE, m, u)
+            continue
         if phase == 'GB2':
             stage_gb2(g, NR, NL, MMSE, C, u)
             continue
@@ -1093,6 +1181,14 @@ def build_phase(NR, NL, MMSE, U, phase, m=1):
     elif phase == 'GB1':
         steps = [('B', 16 * len(gram_keys(NL)) * U), ('W', 16 * len(w_keys(NR, NL)) * U),
                  ('L', 16 * len(gl_keys(NL, MMSE)) * U)]
+    elif phase == 'GAH':
+        steps = [('H%d' % k, 32 * U) for k in range(NR * NL)] + [('B', 16 * len(gram_keys(NL)) * U),
+                                                                   ('P', 16 * 2 * NR * NL * U)]
+    elif phase == 'GS':
+        steps = [('Y%d' % r, 32 * 4 * m * U) for r in range(NR)] + [('X%d' % l, 32 * 4 * m * U) for l in range(NL)] + \
+            [('N%d' % l, 16 * 4 * m * U) for l in range(NL)] + [('W', 16 * len(w_keys(NR, NL)) * U),
+                                                                 ('L', 16 * len(gl_keys(NL, MMSE)) * U),
+                                                                 ('P', 16 * 2 * NR * NL * U)]
     elif phase == 'GB2':
         steps = [('H%d' % k, 32 * U) for k in range(NR * NL)] + [('W', 16 * len(w_keys(NR, NL)) * U),
                                                                    ('L', 16 * len(gl_keys(NL, MMSE)) * U)]
@@ -1105,7 +1201,7 @@ def build_phase(NR, NL, MMSE, U, phase, m=1):
         steps = [('X%d' % l, 32 * U) for l in range(NL)] + [('N%d' % l, 16 * U) for l in range(NL)]
         if phase == 'B2':
             steps.append(('L', 16 * NLL * U))
-    if phase not in ('GA', 'GB', 'GX', 'GB1', 'GB2', 'GAB'):
+    if phase not in ('GA', 'GB', 'GX', 'GB1', 'GB2', 'GAB', 'GAH', 'GS'):
         steps.append(('B', 16 * NA * U))
 
     def block(kind):
@@ -1139,7 +1235,11 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None, m=1):
     else:
         block, keys = build_kernel(NR, NL, MMSE, U, piped, st2)
     pre = PREFIX
-    if phase == 'GA':
+    if phase == 'GAH':
+        name = pre + 's%dx%d_%s_a' % (NR, NL, 'mmse' if MMSE else 'zf')
+    elif phase == 'GS':
+        name = pre + 's%dx%d_%s_x%d' % (NR, NL, 'mmse' if MMSE else 'zf', 4 * m)
+    elif phase == 'GA':
         name = pre + 'g%dx%d_%s_a' % (NR, NL, 'mmse' if MMSE else 'zf')
     elif phase in ('GB', 'GAB'):
         name = pre + 'g%dx%d_%s_w' % (NR, NL, 'mmse' if MMSE and NL > 1 else 'zf')
@@ -1157,9 +1257,9 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None, m=1):
         name = pre + '%dx%d_%s' % (NR, NL, 'mmse' if MMSE and NL > 1 else 'zf') + \
             ('_' + phase.lower() if phase else '')
     consts = ['CS2', 'CABS', 'CREL'] + (['CONE'] if MMSE and NL > 1 else [])
-    if phase in ('A1', 'A2', 'GA'):
+    if phase in ('A1', 'A2', 'GA', 'GAH'):
         consts = ['CS2'] if MMSE else []
-    elif phase == 'GX':
+    elif phase in ('GX', 'GS'):
         consts = []
     elif phase == 'GB' and NL == 1:
         consts = ['CS2', 'CABS']
@@ -1176,7 +1276,12 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None, m=1):
             return None
         for k in keys:
             fixed[k] = vfree.pop()
-    if phase == 'GA':
+    if phase == 'GAH':
+        ptrs = ['B', 'P'] + ['H%d' % k for k in range(NR * NL)]
+    elif phase == 'GS':
+        ptrs = ['B', 'W', 'L', 'P'] + ['Y%d' % r for r in range(NR)] + ['X%d' % l for l in range(NL)] + \
+            ['N%d' % l for l in range(NL)]
+    elif phase == 'GA':
         ptrs = ['B'] + ['H%d' % k for k in range(NR * NL)]
     elif phase in ('GB', 'GAB'):
         ptrs = ['B', 'W'] + ['H%d' % k for k in range(NR * NL)]       # x2 Gram, x3 W
@@ -1303,8 +1408,13 @@ def gen(NR, NL, MMSE, U, piped, st2, seed, do_polish=False, phase=None, m=1):
     loads += [(fixed['X%d' % l], OFF_X + 8 * l) for l in range(NL) if 'X%d' % l in fixed]
     loads += [(fixed['N%d' % l], OFF_NV + 8 * l) for l in range(NL) if 'N%d' % l in fixed]
     loads.sort(key=lambda t: t[0] == 'x0')        # the struct pointer last
-    if 'L' in fixed and phase in ('GB1', 'GB2'):   # after the chunk's Gram region
-        L.append('\tadd\t%s, x2, #%d' % (fixed['L'], 16 * CB * len(gram_keys(NL))))
+    if phase in ('GAH', 'GS', 'GB1', 'GB2'):
+        # regions of the grouped buffer: Gram (x2), L after it, H planes after L
+        nag, nll = len(gram_keys(NL)), len(gl_keys(NL, MMSE))
+        if 'L' in fixed:
+            L.append('\tadd\t%s, x2, #%d' % (fixed['L'], 16 * CB * nag))
+        if 'P' in fixed:
+            L.append('\tadd\t%s, x2, #%d' % (fixed['P'], 16 * CB * (nag + nll)))
     elif 'L' in fixed:   # B1 -> B2 region after the chunk's inputs
         L.append('\tadd\t%s, x2, #%d' % (fixed['L'], 16 * CHV * len(phase_keys(NL))))
     for r, off in loads:
