@@ -174,6 +174,7 @@ armral_status armral_polar_encode_block(uint32_t n, const uint8_t *p_u_seq_in, u
 {
     if (log2n(n) < 0 || !p_u_seq_in || !p_d_seq_out)
         return ARMRAL_ARGUMENT_ERROR;
+    AC_TP_USE(AC_TP_ALL, cpudsp_armral_polar_encode_block(n, p_u_seq_in, p_d_seq_out));
     polar_xform(n, p_u_seq_in, p_d_seq_out);
     return ARMRAL_SUCCESS;
 }
@@ -198,6 +199,7 @@ armral_status armral_polar_decode_block(uint32_t n, const uint8_t *frozen, uint3
     int ln = log2n(n);
     if (ln < 0 || !frozen || !p_llr_in || !p_u_seq_out || (l != 1 && l != 2 && l != 4 && l != 8))
         return ARMRAL_ARGUMENT_ERROR;
+    AC_TP_USE(AC_TP_ALL, cpudsp_armral_polar_decode_block(n, frozen, l, p_llr_in, p_u_seq_out));
     struct nr5g_polar_dec *dec = ac_polar_dec((int)l);
     if (!dec)
         return ARMRAL_FAIL;

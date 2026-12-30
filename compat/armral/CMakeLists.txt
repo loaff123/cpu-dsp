@@ -50,6 +50,40 @@ if(TARGET dsp_filter_core)
   list(APPEND _ac_incs ${_ac}/../../filter/include)
 endif()
 
+# AArch64: kernels copied from ArmRAL 26.10 (third_party/armral), used per
+# core class where they are faster (see the AC_TP_* conditions in src/).
+include(${_ac}/../../third_party/armral/armral_tp.cmake)
+cpudsp_armral_objects(armral_tp_compat
+  src/UpperPHY/Polar/arm_polar_encoder.c
+  src/UpperPHY/Polar/arm_polar_decoder.cpp
+  src/UpperPHY/Polar/arm_polar_rate_recovery.cpp
+  src/UpperPHY/ConvolutionalEncoder/arm_convolutional_encoder.cpp
+  src/UpperPHY/Modulation/arm_modulation.c
+  src/UpperPHY/Demodulation/arm_demodulation.c
+  src/BasicMathFun/VectorMult/arm_cmplx_vecmul_i16.cpp
+  src/BasicMathFun/VectorMult/arm_cmplx_vecmul_f32.c
+  src/BasicMathFun/VectorDotProd/arm_cmplx_vecdot_i16_32bit.c
+  src/BasicMathFun/VectorDotProd/arm_cmplx_vecdot_f32.c
+  src/BasicMathFun/MatrixMult/arm_cmplx_matmul_f32.cpp
+  src/BasicMathFun/MatrixMult/arm_cmplx_matmul_i16.cpp
+  src/BasicMathFun/MatrixMult/arm_cmplx_matmul_aah_f32.cpp
+  src/BasicMathFun/MatrixMult/arm_cmplx_matmul_ahb_f32.cpp
+  src/BasicMathFun/MatrixMult/arm_cmplx_mat_vec_mult_i16.c
+  src/BasicMathFun/MatrixMult/arm_solve_f32.c
+  src/BasicMathFun/MatrixMult/arm_solve_1sc.c
+  src/BasicMathFun/MatrixMult/arm_solve_4sc.c
+  src/BasicMathFun/MatrixMult/arm_solve_6sc.c
+  src/BasicMathFun/MatrixInv/arm_cmplx_hermitian_mat_inversion_f32.cpp
+  src/BasicMathFun/MatrixPseudoInv/arm_cmplx_pseudo_inverse_direct_f32.cpp
+  src/LowerPHY/FIR/arm_fir_filter_cs16.c
+  src/DuRuInterface/ORanBlockFloat/arm_block_float_compression.cpp
+  src/DuRuInterface/ORanBlockScaling/arm_block_scaling_compression.cpp)
+if(armral_tp_compat_ENABLED)
+  list(APPEND _ac_objs $<TARGET_OBJECTS:armral_tp_compat>)
+  list(APPEND _ac_defs CPUDSP_ARMRAL_TP)
+  list(APPEND _ac_incs ${_ac}/../../third_party/armral/cpudsp)
+endif()
+
 add_library(armral_compat_obj OBJECT ${ARMRAL_COMPAT_SOURCES})
 target_compile_definitions(armral_compat_obj PRIVATE ${_ac_defs})
 target_include_directories(armral_compat_obj PRIVATE ${_ac_incs})

@@ -178,3 +178,17 @@ void *ac_scratch(int slot, size_t n)
     }
     return t->scratch[slot];
 }
+
+#if AC_TP
+#include <sys/auxv.h>
+#ifndef HWCAP_PMULL
+#define HWCAP_PMULL (1 << 4)
+#endif
+int ac_tp_pmull(void)
+{
+    static int have = -1;
+    if (have < 0)
+        have = (getauxval(AT_HWCAP) & HWCAP_PMULL) != 0;
+    return have;
+}
+#endif

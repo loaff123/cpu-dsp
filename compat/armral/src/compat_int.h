@@ -12,6 +12,24 @@
 #else
 #define AC_NEON 0
 #endif
+/* Kernels copied from ArmRAL 26.10 (third_party/armral, AArch64 NEON builds
+ * only), used per core class: AC_TP_A55 in-order cores (Cortex-A55 kernel
+ * set), AC_TP_BIG out-of-order cores (A78 / Neoverse-N1 kernel set), as
+ * chosen by cpu-fec's fec_core_big(). AC_TP_USE(cond, call) returns call's
+ * result when cond holds; other builds keep the C path. */
+#if defined(CPUDSP_ARMRAL_TP) && AC_NEON
+#include "armral_tp.h"
+#include "core.h"
+#define AC_TP 1
+#define AC_TP_A55 (!fec_core_big())
+#define AC_TP_BIG (fec_core_big())
+#define AC_TP_ALL 1
+#define AC_TP_USE(cond, call) do { if (cond) return call; } while (0)
+int ac_tp_pmull(void);   /* 1: the core has PMULL (TBCC encoder) */
+#else
+#define AC_TP 0
+#define AC_TP_USE(cond, call) ((void)0)
+#endif
 #if defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC) && AC_NEON
 #define AC_NEON_FP16 1
 #else

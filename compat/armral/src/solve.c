@@ -138,6 +138,10 @@ static armral_status solve(uint32_t nl, uint32_t na, uint32_t nsc, uint32_t per_
         const float32_t *p_g_real, const float32_t *p_g_imag, uint32_t p_gstride,              \
         armral_cmplx_int16_t *p_x, uint32_t p_xstride, armral_fixed_point_index num_fract_bits_x) \
     {                                                                                          \
+        AC_TP_USE(NL == 4 && NA == 4 && num_sc_per_g == 4,                                     \
+                  cpudsp_armral_solve_4x4_f32(num_sub_carrier, num_sc_per_g, p_y, p_ystride,     \
+                                              p_y_num_fract_bits, p_g_real, p_g_imag, p_gstride, \
+                                              p_x, p_xstride, num_fract_bits_x));                \
         return solve(NL, NA, num_sub_carrier, num_sc_per_g, p_y, p_ystride, p_y_num_fract_bits, \
                      p_g_real, p_g_imag, p_gstride, p_x, p_xstride, num_fract_bits_x);         \
     }

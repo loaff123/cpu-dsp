@@ -6,3 +6,11 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-static")
 set(CMAKE_CROSSCOMPILING_EMULATOR qemu-aarch64)
+# C++ only for the ArmRAL-derived kernels (third_party/armral); without it
+# those are left out and the C paths are used.
+if(NOT CMAKE_CXX_COMPILER)
+  find_program(CPUDSP_A64_CXX aarch64-linux-gnu-g++)
+  if(CPUDSP_A64_CXX)
+    set(CMAKE_CXX_COMPILER ${CPUDSP_A64_CXX})
+  endif()
+endif()

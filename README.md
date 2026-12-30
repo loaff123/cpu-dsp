@@ -161,3 +161,5 @@ Binaries of library `<lib>` are in `build/<lib>/`.
 ## License
 
 Apache-2.0
+
+Includes code from the Arm RAN Acceleration Library 26.10 (BSD-3-Clause), see third_party/armral/LICENSE.

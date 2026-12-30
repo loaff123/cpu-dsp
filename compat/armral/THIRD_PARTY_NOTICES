@@ -9,8 +9,10 @@ all other code in this directory are cpu-dsp's own. The table of supported
 FFT type combinations in src/fft.c mirrors ArmRAL's interface behaviour.
 
 The test tools in test/ref, bench and tools/run_armral_tests.sh link
-against, or build, an ArmRAL installation supplied by the user; no ArmRAL
-source code is included in cpu-dsp.
+against, or build, an ArmRAL installation supplied by the user. ArmRAL
+source files copied into cpu-dsp are in third_party/armral, with their
+copyright headers and ArmRAL's LICENSE; on AArch64 some functions of this
+directory call them (the AC_TP_USE lines in src/).
 
 ArmRAL is distributed under the following license:
 

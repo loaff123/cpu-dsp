@@ -325,6 +325,7 @@ armral_status armral_cmplx_hermitian_mat_inverse_f32(uint32_t size, const armral
                                                      armral_cmplx_f32_t *p_dst)
 {
     /* same elimination; the result is Hermitian to rounding */
+    AC_TP_USE(size == 4 && p_src && p_dst, cpudsp_armral_cmplx_hermitian_mat_inverse_f32(size, p_src, p_dst));
     return inverse1(size, p_src, p_dst);
 }
 
@@ -419,6 +420,8 @@ armral_status armral_cmplx_hermitian_mat_inverse_batch_f32(uint32_t num_mats, ui
                                                            const armral_cmplx_f32_t *p_src,
                                                            armral_cmplx_f32_t *p_dst)
 {
+    AC_TP_USE(size == 4 && num_mats % 4 == 0 && p_src && p_dst && AC_TP_BIG,
+              cpudsp_armral_cmplx_hermitian_mat_inverse_batch_f32(num_mats, size, p_src, p_dst));
     return batch(num_mats, size, p_src, p_dst, NULL, NULL, 1);
 }
 
@@ -485,15 +488,26 @@ static armral_status pinv(uint16_t m, uint16_t n, float lambda, const armral_cmp
     return ARMRAL_SUCCESS;
 }
 
+/* the ArmRAL-derived pseudo-inverse for up to 4x4 Gram matrices; its
+ * workspace (s * s + 3 bytes) fits the caller's or ArmRAL's documented one */
+static armral_status pinv_tp(uint16_t m, uint16_t n, float32_t lambda, const armral_cmplx_f32_t *src,
+                             armral_cmplx_f32_t *dst, void *w)
+{
+    uint32_t s = m <= n ? m : n;
+    AC_TP_USE(s >= 2 && s <= 4 && src && dst,
+              cpudsp_armral_cmplx_pseudo_inverse_direct_f32_noalloc(m, n, lambda, src, dst, w));
+    return pinv(m, n, lambda, src, dst, w);
+}
+
 armral_status armral_cmplx_pseudo_inverse_direct_f32(uint16_t m, uint16_t n, float32_t lambda,
                                                      const armral_cmplx_f32_t *p_src,
                                                      armral_cmplx_f32_t *p_dst)
 {
     uint32_t s = m <= n ? m : n;
-    armral_cmplx_f32_t *w = ac_scratch(0, sizeof(armral_cmplx_f32_t) * s * s);
+    armral_cmplx_f32_t *w = ac_scratch(0, sizeof(armral_cmplx_f32_t) * s * s + 16);
     if (!w)
         return ARMRAL_FAIL;
-    return pinv(m, n, lambda, p_src, p_dst, w);
+    return pinv_tp(m, n, lambda, p_src, p_dst, w);
 }
 
 armral_status armral_cmplx_pseudo_inverse_direct_f32_noalloc(uint16_t m, uint16_t n,
@@ -503,5 +517,5 @@ armral_status armral_cmplx_pseudo_inverse_direct_f32_noalloc(uint16_t m, uint16_
 {
     if (!buffer)
         return ARMRAL_ARGUMENT_ERROR;
-    return pinv(m, n, lambda, p_src, p_dst, buffer);
+    return pinv_tp(m, n, lambda, p_src, p_dst, buffer);
 }

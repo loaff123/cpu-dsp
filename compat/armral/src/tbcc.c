@@ -39,6 +39,8 @@ armral_status armral_tail_biting_convolutional_encode_block(const uint8_t *src, 
 {
     if (!src || !dst0 || !dst1 || !dst2 || k < 6)
         return ARMRAL_ARGUMENT_ERROR;
+    AC_TP_USE(k >= 16 && ac_tp_pmull(),
+              cpudsp_armral_tail_biting_convolutional_encode_block(src, k, dst0, dst1, dst2));
     /* e = x[k-6..k-1] followed by x[0..k-1], packed: the input shifted
      * right by 6 bits behind the six last bits */
     uint8_t ebuf[512];
