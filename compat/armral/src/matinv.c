@@ -494,6 +494,7 @@ static armral_status pinv_tp(uint16_t m, uint16_t n, float32_t lambda, const arm
                              armral_cmplx_f32_t *dst, void *w)
 {
     uint32_t s = m <= n ? m : n;
+    (void)s;
     AC_TP_USE(s >= 2 && s <= 4 && src && dst,
               cpudsp_armral_cmplx_pseudo_inverse_direct_f32_noalloc(m, n, lambda, src, dst, w));
     return pinv(m, n, lambda, src, dst, w);
