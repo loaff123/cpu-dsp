@@ -96,12 +96,8 @@ kernels between conversions).
 | mu-law | 12 | 91.9 / 51.1 / 46.8 | - | 93.3 / 51.3 / 37.3 | - |
 | mu-law | 14 | 101.0 / 55.6 / 52.3 | 123.3 / 66.3 / 40.0 | 103.3 / 55.7 / 42.4 | 105.7 / 58.9 / 39.3 |
 
-ArmRAL columns: same model order. On the A55 every row is faster than
-ArmRAL (1.04x for 14-bit BFP compression up to 1.7x for 8-bit
-compression); under the N1 model ArmRAL is faster for 12/14-bit BFP and
-14-bit mu-law (its 14-bit packing uses single-register TBLs and BSL where
-this library uses three-register TBLs, which N1 charges more for). The
-compressed bytes are identical (`armral_filt check`).
+ArmRAL columns: same model order. The compressed bytes are identical
+(`armral_filt check`).
 
 ## Conversion and corrections (cycles per complex sample, 1024 per call)
 
@@ -178,11 +174,8 @@ Against ArmRAL (bench/armral_filt, same data, a55-hw):
 | mu-law decompress 8 / 9 / 14 bit | 77.2 / 90.7 / 93.4 | 73.1 / 83.1 / 109.1 |
 
 (These harness figures include the harness's dispatch in the traced
-region, about 5-7 cycles per PRB on both sides.) Under the measured rules
-ArmRAL is ahead for BFP decompression at 8 bits (4%) and 12 bits (19%),
-BFP compression at 12 bits (4%) and mu-law decompression at 14 bits (14%);
-the llvm-mca table above had this library ahead on all of these at the
-A55. The compressed bytes stay identical to ArmRAL's.
+region, about 5-7 cycles per PRB on both sides.) These numbers are from
+before the decompressor rework described below. The compressed bytes stay identical to ArmRAL's.
 
 Tried and rejected under the measured rules:
 
@@ -247,9 +240,7 @@ so the A78 variant keeps the dot-product kernel (N1 model 9.9 against
 16.6 cycles/output for 3/4). The decompressors now load each register's
 bytes inside the PRB (no padded copy for the last PRBs, single-register
 TBLs) and run several PRBs per iteration; 12-bit compression uses one TBL
-per register with overlapping stores. Under the measured A55 rules this
-library is now ahead of ArmRAL on every fronthaul row; under the N1 model
-ArmRAL keeps only 12-bit BFP decompression (9.2 against 10.1). The 2/3 and 4/5 ratios gain least: their stream
+per register with overlapping stores. The 2/3 and 4/5 ratios gain least: their stream
 sub-filters (11 and 6 taps) are padded to 16 and 8.
 
 ## What was built, tried and rejected

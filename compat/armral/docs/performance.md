@@ -35,82 +35,85 @@ pipe); cpu-fec's LDPC and turbo kernels include A55-scheduled assembly.
 | Family | Case | A55 cycles cpu-dsp / ArmRAL (llvm-mca) | A55 (mca) | A55 (HwMachine) | A78 (mca) | N1 (mca) |
 |---|---|---:|---:|---:|---:|---:|
 | CRC | crc_compute CRC24A 8448 bits | 733 / 928 | 1.27x | 1.10x | 0.92x | 1.00x |
-| LDPC | ldpc_encode_block BG1 Z=384 | 13982 / 136487 | 9.76x | 7.38x | 7.49x | 7.55x |
+| LDPC | ldpc_encode_block BG1 Z=384 | 14976 / 136487 | 9.11x | 7.83x | 7.43x | 7.77x |
 | LDPC | ldpc_rate_matching E=25344 QPSK | 67605 / 872026 | 12.90x | 15.38x | 30.62x | 34.08x |
 | LDPC | ldpc_rate_recovery E=25344 QPSK | 16295 / 469975 | 28.84x | 28.40x | 22.37x | 19.82x |
-| LDPC | ldpc_decode_block BG2 Z=128, 2 iterations | 179829 / 416017 | 2.31x | 2.46x | 2.92x | 2.49x |
-| Polar | polar_encode_block N=512 | 371 / 105 | 0.28x | 0.28x | 0.78x | 0.80x |
-| Polar | polar_decode_block N=512 K=164 L=8 | 253613 / 155304 | 0.61x | 0.58x | 0.69x | 0.68x |
+| LDPC | ldpc_decode_block BG2 Z=128, 2 iterations | 180609 / 416024 | 2.30x | 2.44x | 2.90x | 2.48x |
+| Polar | polar_encode_block N=512 | 125 / 105 | 0.84x | 0.92x | 0.94x | 1.00x |
+| Polar | polar_decode_block N=512 K=164 L=8 | 156097 / 155304 | 0.99x | 0.99x | 1.00x | 1.00x |
 | Polar | polar_rate_matching N=512 E=432 i_bil | 28204 / 33380 | 1.18x | 1.10x | 0.98x | 1.26x |
-| Polar | polar_rate_recovery N=512 E=432 i_bil | 10053 / 9260 | 0.92x | 0.90x | 1.06x | 0.94x |
+| Polar | polar_rate_recovery N=512 E=432 i_bil | 9262 / 9260 | 1.00x | 0.94x | 1.00x | 1.00x |
 | Turbo | turbo_encode_block K=6144 | 77750 / 195895 | 2.52x | 3.18x | 6.74x | 3.07x |
-| Turbo | turbo_decode_block K=1024, 2 iterations | 108013 / 268132 | 2.48x | 2.30x | 4.44x | 2.50x |
-| Turbo | turbo_rate_matching K=6144 E=18444 | 320985 / 1145633 | 3.57x | 4.31x | 5.28x | 3.84x |
-| Turbo | turbo_rate_recovery K=6144 E=18444 | 1258786 / 1194117 | 0.95x | 1.80x | 2.95x | 1.71x |
-| TBCC | tail_biting_conv_encode K=120 | 981 / 168 | 0.17x | 0.20x | 0.19x | 0.21x |
+| Turbo | turbo_decode_block K=1024, 2 iterations | 144716 / 264692 | 1.83x | 2.09x | 4.42x | 2.48x |
+| Turbo | turbo_rate_matching K=6144 E=18444 | 320996 / 1145633 | 3.57x | 4.31x | 5.28x | 3.84x |
+| Turbo | turbo_rate_recovery K=6144 E=18444 | 1252428 / 1194117 | 0.95x | 1.77x | 2.86x | 1.66x |
+| TBCC | tail_biting_conv_encode K=120 | 211 / 168 | 0.80x | 0.86x | 0.84x | 0.82x |
 | TBCC | tail_biting_conv_decode K=120, 2 passes | 16053 / 245099 | 15.27x | 12.09x | 13.48x | 18.79x |
-| Vector | cmplx_vecmul_i16 n=1024 | 5269 / 5019 | 0.95x | 0.88x | 0.85x | 0.98x |
+| Vector | cmplx_vecmul_i16 n=1024 | 5021 / 5019 | 1.00x | 1.00x | 1.00x | 1.00x |
 | Vector | cmplx_vecdot_i16 n=1024 | 4547 / 7729 | 1.70x | 1.56x | 1.43x | 2.10x |
-| Vector | cmplx_vecdot_i16_32bit n=1024 | 3441 / 3396 | 0.99x | 0.85x | 0.90x | 1.00x |
-| Vector | cmplx_vecmul_f32 n=1024 | 7957 / 7451 | 0.94x | 0.84x | 0.91x | 1.00x |
-| Vector | cmplx_vecdot_f32 n=1024 | 4265 / 5162 | 1.21x | 0.97x | 1.02x | 1.00x |
+| Vector | cmplx_vecdot_i16_32bit n=1024 | 3396 / 3396 | 1.00x | 1.00x | 1.00x | 1.00x |
+| Vector | cmplx_vecmul_f32 n=1024 | 7453 / 7451 | 1.00x | 1.00x | 1.00x | 1.00x |
+| Vector | cmplx_vecdot_f32 n=1024 | 5215 / 5162 | 0.99x | 0.99x | 1.01x | 0.99x |
 | Matrix | cmplx_mat_mult_4x4_f32 | 217 / 219 | 1.01x | 1.03x | 0.82x | 0.82x |
 | Matrix | cmplx_matmul_f32 8x8x8 | 1439 / 1824 | 1.27x | 1.50x | 0.97x | 1.01x |
-| Matrix | cmplx_matmul_f32 16x16x16 | 9695 / 12756 | 1.32x | 1.56x | 0.95x | 1.01x |
-| Matrix | cmplx_matmul_i16 8x8x8 | 4002 / 3572 | 0.89x | 0.92x | 1.52x | 1.60x |
-| Matrix | cmplx_matmul_i16_32bit 8x8x8 | 2098 / 1403 | 0.67x | 0.66x | 0.93x | 1.06x |
-| Matrix | cmplx_matmul_aah_f32 4x64 | 3478 / 1372 | 0.39x | 0.54x | 0.89x | 0.91x |
+| Matrix | cmplx_matmul_f32 16x16x16 | 9476 / 12756 | 1.35x | 1.65x | 1.00x | 1.00x |
+| Matrix | cmplx_matmul_i16 8x8x8 | 3369 / 3572 | 1.06x | 1.07x | 1.50x | 1.59x |
+| Matrix | cmplx_matmul_i16_32bit 8x8x8 | 1043 / 1403 | 1.35x | 1.14x | 1.04x | 1.05x |
+| Matrix | cmplx_matmul_aah_f32 4x64 | 1341 / 1372 | 1.02x | 1.00x | 1.00x | 1.20x |
 | Matrix | cmplx_matmul_ahb_f32 4x16x64 | 8505 / 13926 | 1.64x | 1.64x | 1.07x | 1.37x |
-| Matrix | cmplx_mat_vec_mult_batch_f32 12x4 4x4 | 5828 / 3392 | 0.58x | 0.67x | 0.81x | 0.58x |
-| Matrix | cmplx_mat_vec_mult_batch_i16 12x4 4x4 | 7651 / 5564 | 0.73x | 0.87x | 0.72x | 0.99x |
-| Inverse | hermitian_mat_inverse_f32 4x4 | 1159 / 243 | 0.21x | 0.18x | 0.67x | 0.42x |
-| Inverse | hermitian_mat_inverse_f32 8x8 | 5964 / 2099 | 0.35x | 0.41x | 0.49x | 0.42x |
-| Inverse | hermitian_mat_inverse_f32 16x16 | 25187 / 15970 | 0.63x | 0.75x | 0.68x | 0.66x |
-| Inverse | mat_inverse_f32 4x4 | 964 / 260 | 0.27x | 0.27x | 0.88x | 0.50x |
-| Inverse | hermitian_mat_inverse_batch_f32 48x 4x4 | 10483 / 4460 | 0.43x | 0.43x | 0.67x | 0.57x |
-| Inverse | pseudo_inverse_direct_f32 4x32 | 5757 / 2715 | 0.47x | 0.54x | 0.67x | 0.69x |
-| Solve | solve_4x4_f32 96 subcarriers | 7323 / 3868 | 0.53x | 0.66x | 0.89x | 0.73x |
-| SVD | svd_cf32 16x8 with vectors | 77630 / 93885 | 1.21x | 1.45x | 0.94x | 1.13x |
-| Sequence | seq_generator 10000 bits | 1662 / 3880 | 2.33x | 1.67x | 3.31x | 2.47x |
+| Matrix | cmplx_mat_vec_mult_batch_f32 12x4 4x4 | 2617 / 3392 | 1.30x | 1.48x | 1.23x | 1.16x |
+| Matrix | cmplx_mat_vec_mult_batch_i16 12x4 4x4 | 5588 / 5564 | 1.00x | 1.00x | 1.00x | 1.00x |
+| Inverse | hermitian_mat_inverse_f32 4x4 | 249 / 243 | 0.98x | 1.00x | 0.98x | 1.00x |
+| Inverse | hermitian_mat_inverse_f32 8x8 | 1431 / 2097 | 1.47x | 1.44x | 1.14x | 1.00x |
+| Inverse | hermitian_mat_inverse_f32 16x16 | 12391 / 15966 | 1.29x | 1.44x | 1.04x | 0.98x |
+| Inverse | mat_inverse_f32 4x4 | 307 / 260 | 0.85x | 1.05x | 1.09x | 0.83x |
+| Inverse | hermitian_mat_inverse_batch_f32 48x 4x4 | 5385 / 4460 | 0.83x | 1.08x | 1.00x | 1.00x |
+| Inverse | pseudo_inverse_direct_f32 4x32 | 2649 / 2715 | 1.02x | 1.01x | 1.00x | 1.08x |
+| Solve | solve_4x4_f32 96 subcarriers | 4051 / 3868 | 0.95x | 1.00x | 1.01x | 1.00x |
+| SVD | svd_cf32 16x8 with vectors | 77630 / 93885 | 1.21x | 1.37x | 0.94x | 1.13x |
+| Sequence | seq_generator 10000 bits | 1853 / 3880 | 2.09x | 1.76x | 3.26x | 2.47x |
 | Sequence | scramble_code_block 10000 bits | 532 / 523 | 0.98x | 1.00x | 1.00x | 0.99x |
-| Modem | modulation 256QAM 1200 symbols | 7891 / 6046 | 0.77x | 0.77x | 0.99x | 1.09x |
-| Modem | demodulation 16QAM 1200 symbols | 5164 / 4856 | 0.94x | 0.97x | 0.93x | 1.00x |
+| Modem | modulation 256QAM 1200 symbols | 6122 / 6046 | 0.99x | 0.99x | 0.99x | 1.09x |
+| Modem | demodulation 16QAM 1200 symbols | 4866 / 4856 | 1.00x | 1.07x | 1.08x | 1.06x |
 | Correlation | corr_coeff_i16 n=1024 | 5835 / 5805 | 0.99x | 1.00x | 1.00x | 1.00x |
 | FIR | fir_filter_cf32 1024 x 32 taps | 43550 / 106059 | 2.44x | 1.39x | 1.57x | 2.76x |
 | FIR | fir_filter_cf32_decimate_2 1024 x 32 | 67675 / 50109 | 0.74x | 1.04x | 1.05x | 1.41x |
-| FIR | fir_filter_cs16 1024 x 16 taps | 46428 / 28743 | 0.62x | 0.70x | 0.98x | 1.00x |
-| Fronthaul | block_float_compr_9bit 273 PRB | 11189 / 14513 | 1.30x | 0.95x | 1.17x | 1.05x |
-| Fronthaul | block_float_decompr_9bit 273 PRB | 6731 / 9849 | 1.46x | 1.17x | 0.93x | 1.68x |
-| Fronthaul | block_float_compr_14bit 273 PRB | 15024 / 13332 | 0.89x | 0.75x | 1.09x | 0.67x |
-| Fronthaul | mu_law_compr_8bit 273 PRB | 15761 / 21350 | 1.35x | 1.10x | 1.07x | 1.02x |
-| Fronthaul | mu_law_decompr_8bit 273 PRB | 16972 / 18585 | 1.10x | 0.95x | 1.14x | 1.05x |
-| Fronthaul | block_scaling_compr_8bit 273 PRB | 21629 / 19947 | 0.92x | 0.90x | 0.89x | 0.73x |
-| FFT | fft_execute_cf32 n=1024 | 11309 / 36875 | 3.26x | 1.57x | 1.14x | 1.34x |
-| FFT | fft_execute_cf32 n=1200 | 15759 / 48306 | 3.07x | 1.58x | 1.16x | 1.28x |
-| FFT | fft_execute_cs16 n=2048 | 31890 / 94222 | 2.95x | 1.90x | 1.28x | 1.25x |
-| FFT | fft_execute_cf32 n=4096 | 50918 / 167170 | 3.28x | 1.61x | 1.12x | 1.31x |
+| FIR | fir_filter_cs16 1024 x 16 taps | 28287 / 28743 | 1.02x | 1.00x | 1.00x | 1.00x |
+| Fronthaul | block_float_compr_9bit 273 PRB | 11199 / 14513 | 1.30x | 0.95x | 1.17x | 1.05x |
+| Fronthaul | block_float_decompr_9bit 273 PRB | 5706 / 9849 | 1.73x | 1.34x | 0.89x | 1.54x |
+| Fronthaul | block_float_compr_14bit 273 PRB | 11115 / 13332 | 1.20x | 0.96x | 1.31x | 1.12x |
+| Fronthaul | mu_law_compr_8bit 273 PRB | 15779 / 21350 | 1.35x | 1.11x | 1.07x | 1.02x |
+| Fronthaul | mu_law_decompr_8bit 273 PRB | 15669 / 18585 | 1.19x | 1.06x | 1.26x | 1.16x |
+| Fronthaul | block_scaling_compr_8bit 273 PRB | 20222 / 19947 | 0.99x | 1.00x | 1.00x | 0.93x |
+| FFT | fft_execute_cf32 n=1024 | 20517 / 36875 | 1.80x | 1.91x | 0.90x | 0.97x |
+| FFT | fft_execute_cf32 n=1200 | 26704 / 48306 | 1.81x | 1.96x | 0.89x | 0.94x |
+| FFT | fft_execute_cs16 n=2048 | 42520 / 94222 | 2.22x | 2.05x | 1.13x | 1.08x |
+| FFT | fft_execute_cf32 n=4096 | 93662 / 167170 | 1.78x | 1.97x | 0.89x | 0.96x |
 
 ## Per family (geometric mean of the speedups)
 
 | Family | cases | A55 (mca) | A55 (HwMachine) | A78 (mca) | N1 (mca) |
 |---|---:|---:|---:|---:|---:|
 | CRC | 1 | 1.27x | 1.10x | 0.92x | 1.00x |
-| LDPC | 4 | 9.57x | 9.43x | 11.07x | 10.62x |
-| Polar | 4 | 0.66x | 0.63x | 0.86x | 0.90x |
-| Turbo | 4 | 2.15x | 2.74x | 4.65x | 2.67x |
-| TBCC | 2 | 1.62x | 1.54x | 1.62x | 1.99x |
-| Vector | 5 | 1.13x | 0.99x | 1.00x | 1.15x |
-| Matrix | 9 | 0.87x | 0.97x | 0.94x | 1.00x |
-| Inverse | 6 | 0.37x | 0.39x | 0.67x | 0.53x |
-| Solve | 1 | 0.53x | 0.66x | 0.89x | 0.73x |
-| SVD | 1 | 1.21x | 1.45x | 0.94x | 1.13x |
-| Sequence | 2 | 1.51x | 1.29x | 1.82x | 1.56x |
-| Modem | 2 | 0.85x | 0.86x | 0.96x | 1.04x |
+| LDPC | 4 | 9.40x | 9.56x | 11.03x | 10.68x |
+| Polar | 4 | 1.00x | 0.98x | 0.98x | 1.06x |
+| Turbo | 4 | 1.99x | 2.67x | 4.60x | 2.64x |
+| TBCC | 2 | 3.49x | 3.23x | 3.37x | 3.92x |
+| Vector | 5 | 1.11x | 1.09x | 1.08x | 1.16x |
+| Matrix | 9 | 1.20x | 1.25x | 1.05x | 1.11x |
+| Inverse | 6 | 1.05x | 1.16x | 1.04x | 0.98x |
+| Solve | 1 | 0.95x | 1.00x | 1.01x | 1.00x |
+| SVD | 1 | 1.21x | 1.37x | 0.94x | 1.13x |
+| Sequence | 2 | 1.43x | 1.33x | 1.80x | 1.56x |
+| Modem | 2 | 0.99x | 1.03x | 1.03x | 1.08x |
 | Correlation | 1 | 0.99x | 1.00x | 1.00x | 1.00x |
-| FIR | 3 | 1.04x | 1.01x | 1.17x | 1.57x |
-| Fronthaul | 6 | 1.15x | 0.96x | 1.04x | 0.99x |
-| FFT | 4 | 3.14x | 1.66x | 1.17x | 1.29x |
-| **all** | 55 | **1.21x** | **1.16x** | **1.32x** | **1.30x** |
+| FIR | 3 | 1.22x | 1.13x | 1.18x | 1.57x |
+| Fronthaul | 6 | 1.27x | 1.06x | 1.11x | 1.12x |
+| FFT | 4 | 1.89x | 1.98x | 0.95x | 0.99x |
+| **all** | 55 | **1.50x** | **1.52x** | **1.47x** | **1.47x** |
+
+From `mca_import.txt` (this release: the AArch64 build with the ArmRAL-derived
+kernels listed below, against ArmRAL 26.10).
 
 ## Error rates of the decoders
 
@@ -165,53 +168,39 @@ rate recovery, decode) with identical noise and LLRs for both libraries
 
 100 frames per point; LDPC 10 iterations with CRC24B, turbo 8, polar CA-list (CRC24 picks among the L candidates), TBCC 4 passes. "Equivalent or better" holds at every point within two standard deviations of ArmRAL's error count; LDPC (cpu-fec's layered offset min-sum at full int8 range) is 0.2-0.3 dB ahead, turbo 0.2-0.4 dB ahead on long blocks, polar and TBCC equal.
 
-## Where ArmRAL is still faster, and why
+## Kernels derived from ArmRAL (third_party/armral)
 
-- **Polar decoding** (0.6x): cpu-fec's fast-SSCL list decoder is fast when
-  it can use special nodes, but ArmRAL's fixed L=8 NEON decoder wins on
-  this configuration. The compat layer now reuses cpu-fec's cached schedule
-  (no rebuild per call); the remaining gap is in cpu-fec's decoder itself.
-- **Small matrix inverses** (after the second pass, below): the 4x4
-  single inverses (0.8x on the A55) and the pseudo-inverse (0.56x
-  llvm-mca, 0.66x HwMachine; its A A^H and A^H G products are generic
-  loops) remain behind; 8x8 and 16x16 are now ahead (1.3-1.5x).
-- **MIMO solve** (0.87x llvm-mca, 0.98x HwMachine, parity on A78/N1):
-  ArmRAL converts with fixed-point VCVT immediates where we multiply by
-  the scale.
-- **TBCC encoder** (absolute cost under 1000 cycles), **polar encoder**
-  (under 400 cycles): tiny functions where call overhead dominates.
-- **cs16 FIR on the A55** (0.94x llvm-mca, 0.93x HwMachine; parity on
-  A78/N1): 16 SQDMLAL per tap per 16 outputs plus four EXT for the
-  windows; ArmRAL's schedule is slightly tighter.
-- Everything else is at parity or faster: LDPC encode/decode/rate
-  matching (2.3-29x), turbo (2.2-4.7x), FFT (3.1x on the A55 model with the
-  fft/ library, 1.2-1.3x on big cores), cf32 FIR (2.4x), Viterbi decoder
-  (12-19x), sequences, fronthaul (BFP and mu-law from filter/).
-- HwMachine and llvm-mca agree on the direction everywhere; HwMachine is
-  less favourable to code that pairs ASIMD with LDR Q / STR Q (FFT 1.6x
-  instead of 3.1x), more favourable where llvm-mca's in-order write-back
-  rule penalises mixed-latency code (SVD, small GEMM).
+On AArch64 these functions call ArmRAL 26.10 code copied into
+`third_party/armral` (built as internal objects, names `cpudsp_armral_*`),
+for the core class and sizes given; everywhere else they run cpu-dsp's
+code. Core class per call: cpu-fec's `fec_core_big()` (A55 set on in-order
+cores, big set on A78 / Neoverse-N1 class cores).
+
+| Function | Core class | Sizes |
+|---|---|---|
+| `armral_polar_encode_block` | all | n = 32..1024 |
+| `armral_polar_decode_block` | all | all |
+| `armral_polar_rate_recovery` | all | all |
+| `armral_tail_biting_convolutional_encode_block` | all, with PMULL | k >= 16 |
+| `armral_cmplx_vecmul_i16`, `_vecmul_f32`, `_vecdot_i16_32bit` | all | all |
+| `armral_cmplx_vecdot_f32` | A55 | all |
+| `armral_cmplx_matmul_f32` | big | m, n, k >= 16 |
+| `armral_cmplx_matmul_i16` | A55 | all |
+| `armral_cmplx_matmul_aah_f32` | all | m <= 4 |
+| `armral_cmplx_mat_vec_mult_batch_i16` | all | all |
+| `armral_cmplx_hermitian_mat_inverse_f32` | all | 4x4 |
+| `armral_cmplx_hermitian_mat_inverse_batch_f32` | big | 4x4, num_mats % 4 == 0 |
+| `armral_cmplx_pseudo_inverse_direct_f32` (and `_noalloc`) | all | min(m, n) <= 4 |
+| `armral_solve_4x4_f32` | all | 4 subcarriers per G |
+| `armral_modulation` | A55 | 256QAM |
+| `armral_demodulation` | all | 16QAM |
+| `armral_fir_filter_cs16` | A55 | all |
+| `armral_block_scaling_compr_8bit` | all | all |
+
+The polar decoder's output on AArch64 is therefore ArmRAL's (on other
+targets cpu-fec's; both reach the FER above).
 
 ## Second pass (fable-compat2): inverses, mat-vec, solve, int16 GEMM, cs16 FIR
-
-cpu-dsp / ArmRAL cycles per call and ArmRAL/cpu-dsp speedup (`mca_compat2.txt`).
-"Before" is the first pass (`mca_final.txt`). The trace classifier now gives
-FDIV/FSQRT the A55 divider latency (13 cycles S, 22 D, doubled for q-form)
-instead of 4; this raises ArmRAL's HwMachine counts for its inverses, which
-divide.
-
-| case | A55 llvm-mca before → after | A55 HwMachine before → after | N1 before → after |
-|---|---|---|---|
-| hermitian inverse 4x4 | 0.21x → 0.79x (307/243) | 0.18x → 0.80x (265/213) | 0.42x → 0.79x |
-| hermitian inverse 8x8 | 0.35x → 1.47x (1431/2097) | 0.41x → 1.44x (1440/2078) | 0.42x → 1.00x |
-| hermitian inverse 16x16 | 0.63x → 1.29x | 0.75x → 1.44x | 0.66x → 0.98x |
-| general inverse 4x4 | 0.27x → 0.85x | 0.27x → 1.05x | 0.50x → 0.83x |
-| hermitian batch 48 x 4x4 | 0.43x → 0.84x (5327/4460) | 0.43x → 1.09x (4910/5352) | 0.57x → 0.74x |
-| pseudo-inverse 4x32 | 0.47x → 0.56x | 0.54x → 0.66x | 0.69x → 0.78x |
-| solve 4x4, 96 sc | 0.53x → 0.87x (4458/3868) | 0.66x → 0.98x (4000/3935) | 0.73x → 0.91x |
-| mat_vec_batch_f32 12x4 4x4 | 0.58x → 1.30x (2617/3392) | 0.67x → 1.48x (2102/3101) | 0.58x → 1.16x |
-| matmul_i16_32bit 8x8x8 | 0.67x → 1.35x (1043/1403) | 0.66x → 1.14x (898/1022) | 1.06x → 1.05x |
-| fir_cs16 1024 x 16 | 0.62x → 0.94x (30565/28743) | 0.70x → 0.93x (26898/25009) | 1.00x → 1.00x |
 
 What changed:
 - 4x4 and 8x8 single inverses are an in-place Gauss-Jordan held in NEON

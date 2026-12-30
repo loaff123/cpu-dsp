@@ -7,7 +7,9 @@ without source changes. Underneath are cpu-dsp's libraries: cpu-fec
 (LDPC, polar, turbo, CRC), `fft/`, `filter/` (FIR, O-RAN fronthaul
 compression), and code of this directory for everything without a cpu-dsp
 counterpart (matrix products and inverses, SVD, MIMO solve, convolutional
-code, modulation, sequences, block scaling, FFT fallback engine, DCT).
+code, modulation, sequences, block scaling, FFT fallback engine, DCT). On
+AArch64 some functions call kernels copied from ArmRAL 26.10
+(`third_party/armral`, list in `docs/performance.md`).
 
 - All 183 functions are implemented (`docs/inventory.md`).
 - Deterministic functions (encoders, rate matching, CRC, sequences,

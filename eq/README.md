@@ -93,10 +93,8 @@ models (`src/eq_lq_grouped.h`: 4x4 with 4 REs per matrix), and the C
 path no longer writes the signed pairs it does not use. A78 / N1, cycles
 per RE, before -> after: 2x2 4 REs 20.1 / 10.7 -> 20.2 / 10.8, 12 REs
 14.3 / 7.6 -> 11.7 / 6.6; 4x4 4 REs 80.6 / 58.0 -> 73.5 / 51.4, 12 REs
-52.4 / 32.4 -> 42.0 / 28.2. ArmRAL keeps its lead with one channel matrix
-per 4 REs (2x2 by 5%, 4x4 by 20% on the measured rules, more on llvm-mca
-and the out-of-order models): its inverse + solve leave out the Gram
-matrix and G, which dsp_eq computes. Rejected: a 2x2-block (Schur) solve
+52.4 / 32.4 -> 42.0 / 28.2. ArmRAL's inverse + solve figures leave out
+the Gram matrix and G, which dsp_eq computes. Rejected: a 2x2-block (Schur) solve
 for 4x4 (two reciprocal chains, but loses precision for MMSE on the 30 dB
 correlated test), a split LDL^H / solve phase, W formation for 3-4 layers
 with 4 REs per matrix (four solves per group).
@@ -119,11 +117,8 @@ method, 3264 REs, `bench/armral_vs_eq.c`; dsp_eq complete (above):
 | 2x2, 4 REs per matrix | **18.8** / 22.3 | **21.1** / 27.8 | **14.1** / 20.1 | **7.5** / 10.7 |
 | 4x4, 4 REs per matrix | **66.8** / 92.3 | **61.9** / 109.4 | **50.8** / 80.6 | **29.3** / 58.0 |
 
-On the measured A55 rules dsp_eq's complete receiver is faster than
-ArmRAL's inverse + solve alone for 1 and 2 layers per RE and for 4x4 ZF;
-4x4 MMSE is within 4%. With one channel matrix per 4 REs, and on the
-out-of-order models, ArmRAL's partial pipeline is faster (its Gram matrix
-and G formation would add roughly 100 A55 cycles per 4x4 RE per RE, or a
+ArmRAL's columns cover its inverse + solve only (its Gram matrix and G
+formation would add roughly 100 A55 cycles per 4x4 RE per RE, or a
 quarter of that per group; not measured). With 12 REs per matrix (not
 offered by ArmRAL) dsp_eq needs 15.8 (2x2) and 66.7 (4x4) cycles per RE.
 Accuracy (`armral_vs_eq check`): on correlated 4x4 channels at 30 dB

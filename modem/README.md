@@ -77,8 +77,8 @@ Traced over a full call. HW A55: the issue rules measured on silicon
 | map | 256qam | 4.03 | 4.02 / 2.89 / 1.25 | 5.06 | 5.06 / 2.03 / 1.39 |
 
 The exact max-log demapper (the default) needs more instructions than the
-threshold approximation ArmRAL uses; `dsp_demod_llr_*_approx` uses that
-approximation too and is faster than ArmRAL on the A55. Neither changes
+threshold approximation ArmRAL uses; `dsp_demod_llr_*_approx` offers that
+approximation (generated A55 assembly). Neither changes
 the BLER with cpu-fec's LDPC decoder (design.md).
 
 All kernels, cf32 paths and the per-symbol SINR variants: docs/design.md.

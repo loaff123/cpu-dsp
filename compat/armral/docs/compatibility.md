@@ -58,7 +58,9 @@ input. Details that an application might notice:
   `its_out` is the number of iterations cpu-fec used, which is usually
   smaller than ArmRAL's. `ARMRAL_LDPC_PARITY_CHECK_DISABLE` without a CRC
   runs exactly `its_max` iterations.
-- Polar: the `l` candidates are cpu-fec's surviving paths in order of path
+- Polar: on AArch64 `armral_polar_decode_block` runs the decoder copied
+  from ArmRAL 26.10 (`third_party/armral`), so its output there is
+  ArmRAL's; the notes below are for the other targets. The `l` candidates are cpu-fec's surviving paths in order of path
   metric; if fewer than `l` distinct paths exist the last one is repeated.
   Parity-check bits in the returned `u` are recomputed from the information
   bits (their correct values).

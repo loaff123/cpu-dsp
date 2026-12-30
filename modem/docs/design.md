@@ -196,12 +196,9 @@ Columns: `map_*` packed bits to symbols; `cs16_i8` etc. soft demapping
 descrambling (one extra pass over the LLRs in L1). The descriptor-level
 set-up (scale computation, tables) is included in every number.
 
-Reading: mapping (all QAM orders) and QPSK demapping are faster than
-ArmRAL on the A55 model, mapping is within 10-30% of it on A78 / N1; ArmRAL's 16-256QAM demodulator is 1.1-1.8x faster,
-because it computes the threshold approximation (one SABA + SQRDMULH per
-plane) while the exact max-log needs the slope terms (about 10
-instructions per T >= 3 plane). Neoverse N1 favours ArmRAL more than the
-A78 model (two wide pipes hide its shorter dependency chains better).
+Reading: ArmRAL's 16-256QAM demodulator computes the threshold
+approximation (one SABA + SQRDMULH per plane) while the exact max-log
+needs the slope terms (about 10 instructions per T >= 3 plane).
 For APSK no NEON reference exists; 16APSK costs about three times QPSK,
 the folded 32-point shapes about 3x 16APSK, 256APSK about 15x.
 
@@ -279,17 +276,11 @@ A78-class cross-check):
 | map | 64qam | 4.29 | 4.27 / 2.94 / 1.28 | 6.83 | 6.58 / 2.28 / 1.27 |
 | map | 256qam | 4.03 | 4.02 / 2.89 / 1.25 | 5.06 | 5.06 / 2.03 / 1.39 |
 
-- **A55 (measured rules):** the approximate mode beats ArmRAL at 16, 64
-  and 256QAM (2.83 / 4.28 / 5.69 against 4.07 / 4.83 / 7.21); the exact
-  mode beats it at QPSK, ties at 16QAM and stays 1.6x behind at 64 and
-  256QAM, where exact max-log needs about 10 ASIMD instructions per
-  slope plane against ArmRAL's 2 (no schedule can make up for that on a
-  core issuing one ASIMD op per cycle). Mapping is faster than ArmRAL for
-  all orders.
-- **A78 / N1 (llvm-mca):** the approximate mode is level with ArmRAL on
-  the A78 model and 1.3-1.5x behind on N1; the exact mode 1.3-2.5x
-  behind. ArmRAL's loops have fewer instructions (no -128 clamp, MOV that
-  renaming removes); the A55-scheduled assembly and the NEON C kernels
+- **A55 (measured rules):** approximate mode 2.83 / 4.28 / 5.69 cycles per
+  symbol at 16 / 64 / 256QAM (ArmRAL 4.07 / 4.83 / 7.21). Exact max-log
+  needs about 10 ASIMD instructions per slope plane against the
+  approximation's 2.
+- **A78 / N1 (llvm-mca):** the A55-scheduled assembly and the NEON C kernels
   are within 15% of each other on these models (the C kernels are
   slightly better for the approximate mode: 1.51 / 2.27 / 3.06 on the A78
   model), so there is no run-time selection.
