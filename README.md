@@ -108,7 +108,7 @@ rate matching tests that encode ArmRAL's departure from TS 38.212 for
 limited buffers (cpu-dsp follows the standard). Decoder FER through the
 API is equal or better (LDPC about 0.2-0.3 dB). Geometric-mean speedup
 over ArmRAL across 55 cases: 1.50x on the A55 llvm-mca model, 1.52x on the
-silicon-measured A55 rules (#9), 1.47x on the A78 and N1 models; LDPC
+silicon-measured A55 rules (#9), 1.47x / 1.46x on the A78 / N1 models; LDPC
 9.6x, turbo 2.7x, TBCC 3.2x, FFT 2.0x on the A55 rules. On AArch64 a set
 of compat functions (polar, TBCC encoding, small inverses, solve, some
 vector/matrix, modem, cs16 FIR and block-scaling kernels) runs code copied

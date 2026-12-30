@@ -398,7 +398,7 @@ armral_status armral_polar_rate_recovery(uint32_t n, uint32_t e, uint32_t k,
                                          armral_polar_ibil_type i_bil, const int8_t *p_llr_in,
                                          int8_t *p_llr_out)
 {
-    AC_TP_USE(AC_TP_ALL, cpudsp_armral_polar_rate_recovery(n, e, k, i_bil, p_llr_in, p_llr_out));
+    AC_TP_USE(AC_TP_A55, cpudsp_armral_polar_rate_recovery(n, e, k, i_bil, p_llr_in, p_llr_out));
     return rate_recover(n, e, k, i_bil, p_llr_in, p_llr_out);
 }
 

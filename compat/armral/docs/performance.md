@@ -42,7 +42,7 @@ pipe); cpu-fec's LDPC and turbo kernels include A55-scheduled assembly.
 | Polar | polar_encode_block N=512 | 125 / 105 | 0.84x | 0.92x | 0.94x | 1.00x |
 | Polar | polar_decode_block N=512 K=164 L=8 | 156097 / 155304 | 0.99x | 0.99x | 1.00x | 1.00x |
 | Polar | polar_rate_matching N=512 E=432 i_bil | 28204 / 33380 | 1.18x | 1.10x | 0.98x | 1.26x |
-| Polar | polar_rate_recovery N=512 E=432 i_bil | 9262 / 9260 | 1.00x | 0.94x | 1.00x | 1.00x |
+| Polar | polar_rate_recovery N=512 E=432 i_bil | 9262 / 9260 | 1.00x | 0.94x | 1.06x | 0.94x |
 | Turbo | turbo_encode_block K=6144 | 77750 / 195895 | 2.52x | 3.18x | 6.74x | 3.07x |
 | Turbo | turbo_decode_block K=1024, 2 iterations | 144716 / 264692 | 1.83x | 2.09x | 4.42x | 2.48x |
 | Turbo | turbo_rate_matching K=6144 E=18444 | 320996 / 1145633 | 3.57x | 4.31x | 5.28x | 3.84x |
@@ -96,7 +96,7 @@ pipe); cpu-fec's LDPC and turbo kernels include A55-scheduled assembly.
 |---|---:|---:|---:|---:|---:|
 | CRC | 1 | 1.27x | 1.10x | 0.92x | 1.00x |
 | LDPC | 4 | 9.40x | 9.56x | 11.03x | 10.68x |
-| Polar | 4 | 1.00x | 0.98x | 0.98x | 1.06x |
+| Polar | 4 | 1.00x | 0.98x | 0.99x | 1.04x |
 | Turbo | 4 | 1.99x | 2.67x | 4.60x | 2.64x |
 | TBCC | 2 | 3.49x | 3.23x | 3.37x | 3.92x |
 | Vector | 5 | 1.11x | 1.09x | 1.08x | 1.16x |
@@ -110,7 +110,7 @@ pipe); cpu-fec's LDPC and turbo kernels include A55-scheduled assembly.
 | FIR | 3 | 1.22x | 1.13x | 1.18x | 1.57x |
 | Fronthaul | 6 | 1.27x | 1.06x | 1.11x | 1.12x |
 | FFT | 4 | 1.89x | 1.98x | 0.95x | 0.99x |
-| **all** | 55 | **1.50x** | **1.52x** | **1.47x** | **1.47x** |
+| **all** | 55 | **1.50x** | **1.52x** | **1.47x** | **1.46x** |
 
 From `mca_import.txt` (this release: the AArch64 build with the ArmRAL-derived
 kernels listed below, against ArmRAL 26.10).
@@ -180,7 +180,7 @@ cores, big set on A78 / Neoverse-N1 class cores).
 |---|---|---|
 | `armral_polar_encode_block` | all | n = 32..1024 |
 | `armral_polar_decode_block` | all | all |
-| `armral_polar_rate_recovery` | all | all |
+| `armral_polar_rate_recovery` | A55 | all |
 | `armral_tail_biting_convolutional_encode_block` | all, with PMULL | k >= 16 |
 | `armral_cmplx_vecmul_i16`, `_vecmul_f32`, `_vecdot_i16_32bit` | all | all |
 | `armral_cmplx_vecdot_f32` | A55 | all |
