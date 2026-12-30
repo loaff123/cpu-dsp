@@ -36,7 +36,7 @@ import os
 import random
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'fec', 'tools'))
 import a55sched  # noqa: E402
 from a55sched import Block, Op, finalize, fmt, improve, schedule, sim_cost  # noqa: E402
 

@@ -30,7 +30,7 @@ Usage: python3 ofdm/tools/gen_precode_a55.py > ofdm/src/precode_a55_asm.S
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'fec', 'tools'))
 import a55sched  # noqa: E402
 a55sched.HW = os.environ.get('GEN_MODEL', 'hw') == 'hw'
 from a55sched import Op  # noqa: E402
