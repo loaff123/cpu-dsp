@@ -6,7 +6,6 @@ cmplx_vecmul_i16
 cmplx_vecmul_f32
 cmplx_vecdot_i16_32bit
 cmplx_vecdot_f32
-cmplx_mat_mult_4x4_f32
 cmplx_matmul_i16
 cmplx_matmul_aah_f32
 cmplx_mat_vec_mult_batch_i16

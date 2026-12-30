@@ -104,7 +104,7 @@ armral_status armral_cmplx_matmul_f32(uint16_t m, uint16_t n, uint16_t k,
                                       const armral_cmplx_f32_t *p_src_a,
                                       const armral_cmplx_f32_t *p_src_b, armral_cmplx_f32_t *p_dst)
 {
-    AC_TP_USE(AC_TP_BIG && m >= 8 && n >= 8 && k >= 8,
+    AC_TP_USE(AC_TP_BIG && m >= 16 && n >= 16 && k >= 16,
               cpudsp_armral_cmplx_matmul_f32(m, n, k, p_src_a, p_src_b, p_dst));
     ac_gemm_f32(m, n, k, p_src_a, k, 1, 0, p_src_b, n, p_dst, n);
     return ARMRAL_SUCCESS;
@@ -650,7 +650,6 @@ armral_status armral_cmplx_mat_mult_2x2_f32(const armral_cmplx_f32_t *a, const a
 armral_status armral_cmplx_mat_mult_4x4_f32(const armral_cmplx_f32_t *a, const armral_cmplx_f32_t *b,
                                             armral_cmplx_f32_t *c)
 {
-    AC_TP_USE(AC_TP_BIG, cpudsp_armral_cmplx_mat_mult_4x4_f32(a, b, c));
 #if AC_NEON
     /* column c of C = sum_t B[t][c] * column t of A: 4 columns x 4 rows */
     float32x4x2_t A[4];

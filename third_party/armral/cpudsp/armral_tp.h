@@ -34,9 +34,6 @@ armral_status cpudsp_armral_cmplx_vecdot_f32(uint32_t n,
                                       const armral_cmplx_f32_t *p_src_a,
                                       const armral_cmplx_f32_t *p_src_b,
                                       armral_cmplx_f32_t *p_src_c);
-armral_status cpudsp_armral_cmplx_mat_mult_4x4_f32(const armral_cmplx_f32_t *p_src_a,
-                                            const armral_cmplx_f32_t *p_src_b,
-                                            armral_cmplx_f32_t *p_dst);
 armral_status cpudsp_armral_cmplx_matmul_i16(uint16_t m, uint16_t n, uint16_t k,
                                       const armral_cmplx_int16_t *p_src_a,
                                       const armral_cmplx_int16_t *p_src_b,

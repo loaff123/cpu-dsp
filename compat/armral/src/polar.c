@@ -170,13 +170,20 @@ static void polar_xform(uint32_t n, const uint8_t *in, uint8_t *out)
         store_be64(out + 8 * i, w[i]);
 }
 
+/* out of line, so that the call to the ArmRAL-derived encoder needs no frame */
+static __attribute__((noinline)) armral_status polar_encode(uint32_t n, const uint8_t *u, uint8_t *d)
+{
+    if (log2n(n) < 0 || !u || !d)
+        return ARMRAL_ARGUMENT_ERROR;
+    polar_xform(n, u, d);
+    return ARMRAL_SUCCESS;
+}
+
 armral_status armral_polar_encode_block(uint32_t n, const uint8_t *p_u_seq_in, uint8_t *p_d_seq_out)
 {
-    if (log2n(n) < 0 || !p_u_seq_in || !p_d_seq_out)
-        return ARMRAL_ARGUMENT_ERROR;
-    AC_TP_USE(AC_TP_ALL, cpudsp_armral_polar_encode_block(n, p_u_seq_in, p_d_seq_out));
-    polar_xform(n, p_u_seq_in, p_d_seq_out);
-    return ARMRAL_SUCCESS;
+    AC_TP_USE(n >= 32 && n <= 1024 && !(n & (n - 1)) && p_u_seq_in && p_d_seq_out,
+              cpudsp_armral_polar_encode_block(n, p_u_seq_in, p_d_seq_out));
+    return polar_encode(n, p_u_seq_in, p_d_seq_out);
 }
 
 /* ---- decoder ---- */

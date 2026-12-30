@@ -33,6 +33,9 @@ static inline uint64_t win64(const uint8_t *e, uint32_t o)
     return sh ? (hi << sh) | (lo >> (8 - sh)) : hi;
 }
 
+static armral_status tbcc_encode(const uint8_t *src, uint32_t k, uint8_t *dst0, uint8_t *dst1,
+                                 uint8_t *dst2);
+
 armral_status armral_tail_biting_convolutional_encode_block(const uint8_t *src, uint32_t k,
                                                             uint8_t *dst0, uint8_t *dst1,
                                                             uint8_t *dst2)
@@ -41,6 +44,14 @@ armral_status armral_tail_biting_convolutional_encode_block(const uint8_t *src, 
         return ARMRAL_ARGUMENT_ERROR;
     AC_TP_USE(k >= 16 && ac_tp_pmull(),
               cpudsp_armral_tail_biting_convolutional_encode_block(src, k, dst0, dst1, dst2));
+    return tbcc_encode(src, k, dst0, dst1, dst2);
+}
+
+/* kept out of line so the call above needs no frame for the buffers below */
+static __attribute__((noinline)) armral_status tbcc_encode(const uint8_t *src, uint32_t k,
+                                                           uint8_t *dst0, uint8_t *dst1,
+                                                           uint8_t *dst2)
+{
     /* e = x[k-6..k-1] followed by x[0..k-1], packed: the input shifted
      * right by 6 bits behind the six last bits */
     uint8_t ebuf[512];
