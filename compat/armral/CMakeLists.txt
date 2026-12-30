@@ -76,7 +76,6 @@ cpudsp_armral_objects(armral_tp_compat
   src/BasicMathFun/MatrixInv/arm_cmplx_hermitian_mat_inversion_f32.cpp
   src/BasicMathFun/MatrixPseudoInv/arm_cmplx_pseudo_inverse_direct_f32.cpp
   src/LowerPHY/FIR/arm_fir_filter_cs16.c
-  src/DuRuInterface/ORanBlockFloat/arm_block_float_compression.cpp
   src/DuRuInterface/ORanBlockScaling/arm_block_scaling_compression.cpp)
 if(armral_tp_compat_ENABLED)
   list(APPEND _ac_objs $<TARGET_OBJECTS:armral_tp_compat>)

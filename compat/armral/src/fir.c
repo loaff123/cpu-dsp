@@ -172,6 +172,7 @@ static inline int32_t qadd(int32_t a, int64_t b) { return ac_sat32((int64_t)a + 
 armral_status armral_fir_filter_cs16(uint32_t size, uint32_t taps, const armral_cmplx_int16_t *x,
                                      const armral_cmplx_int16_t *b, armral_cmplx_int16_t *y)
 {
+    AC_TP_USE(AC_TP_A55, cpudsp_armral_fir_filter_cs16(size, taps, x, b, y));
     uint32_t n = 0;
 #if AC_NEON
     for (; n + 16 <= size; n += 16) {

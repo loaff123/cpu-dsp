@@ -77,7 +77,7 @@ def trace(binary, args):
     with tempfile.TemporaryDirectory(dir=os.environ.get('MCA_TMP')) as td:
         fifo = os.path.join(td, 'q.fifo')
         os.mkfifo(fifo)
-        q = subprocess.Popen(['qemu-aarch64', '-cpu', 'cortex-a55', '-one-insn-per-tb',
+        q = subprocess.Popen(['qemu-aarch64', '-cpu', os.environ.get('FILT_QEMU_CPU', 'cortex-a55'), '-one-insn-per-tb',
                               '-d', 'exec,nochain', '-D', fifo, binary] + args,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         state, seen = 0, 0
@@ -115,7 +115,7 @@ def trace_addr(binary, args):
     with tempfile.TemporaryDirectory(dir=os.environ.get('MCA_TMP')) as td:
         fifo = os.path.join(td, 'q.fifo')
         os.mkfifo(fifo)
-        q = subprocess.Popen(['qemu-aarch64', '-cpu', 'cortex-a55', '-one-insn-per-tb',
+        q = subprocess.Popen(['qemu-aarch64', '-cpu', os.environ.get('FILT_QEMU_CPU', 'cortex-a55'), '-one-insn-per-tb',
                               '-d', 'cpu,nochain', '-D', fifo, binary] + args,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         state, seen, regs, pc = 0, 0, {}, None
@@ -169,8 +169,8 @@ def hw_addr(pairs):
     """HwMachine cycles with the measured unaligned-access penalties."""
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, os.path.join(here, '..', '..', 'sort', 'tools'))
+    import hw_a55   # puts fec/tools (a55sched) on the path
     import a55sched
-    import hw_a55
     body = [b for b, _ in pairs]
     lats = mca_lat(body)
     if not lats:

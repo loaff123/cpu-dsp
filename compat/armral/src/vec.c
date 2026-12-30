@@ -40,6 +40,7 @@ static inline void mul8(int16x8_t ar, int16x8_t ai, int16x8_t br, int16x8_t bi, 
 armral_status armral_cmplx_vecmul_i16(uint32_t n, const armral_cmplx_int16_t *a,
                                       const armral_cmplx_int16_t *b, armral_cmplx_int16_t *c)
 {
+    AC_TP_USE(AC_TP_ALL, cpudsp_armral_cmplx_vecmul_i16(n, a, b, c));
     uint32_t i = 0;
 #if AC_NEON
     for (; i + 8 <= n; i += 8) {
@@ -83,6 +84,7 @@ armral_status armral_cmplx_vecmul_i16_2(uint32_t n, const int16_t *a_re, const i
 armral_status armral_cmplx_vecmul_f32(uint32_t n, const armral_cmplx_f32_t *a,
                                       const armral_cmplx_f32_t *b, armral_cmplx_f32_t *c)
 {
+    AC_TP_USE(AC_TP_ALL, cpudsp_armral_cmplx_vecmul_f32(n, a, b, c));
     uint32_t i = 0;
 #if AC_NEON
     for (; i + 4 <= n; i += 4) {
@@ -171,6 +173,7 @@ armral_status armral_cmplx_vecmul_f16_2(uint32_t n, const armral_half *a_re, con
 armral_status armral_cmplx_vecdot_f32(uint32_t n, const armral_cmplx_f32_t *a,
                                       const armral_cmplx_f32_t *b, armral_cmplx_f32_t *c)
 {
+    AC_TP_USE(AC_TP_A55, cpudsp_armral_cmplx_vecdot_f32(n, a, b, c));
     uint32_t i = 0;
     float sr = 0, si = 0;
 #if AC_NEON
@@ -437,6 +440,7 @@ static void dot32(uint32_t n, const int16_t *ar, const int16_t *ai, const int16_
 armral_status armral_cmplx_vecdot_i16_32bit(uint32_t n, const armral_cmplx_int16_t *a,
                                             const armral_cmplx_int16_t *b, armral_cmplx_int16_t *c)
 {
+    AC_TP_USE(AC_TP_ALL, cpudsp_armral_cmplx_vecdot_i16_32bit(n, a, b, c));
     dot32(n, &a->re, &a->im, &b->re, &b->im, 2, &c->re, &c->im);
     return ARMRAL_SUCCESS;
 }

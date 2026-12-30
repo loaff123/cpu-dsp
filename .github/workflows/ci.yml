@@ -36,6 +36,17 @@ jobs:
           cmake -B build-a64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake
           cmake --build build-a64 -j
           ctest --test-dir build-a64 --output-on-failure
+      - name: libraries export only their prefixes, no C++ runtime (ArmRAL-derived objects)
+        run: |
+          set -e
+          for a in build-a64/fec/libnr5g.a build-a64/*/libdsp_[a-z]*[a-z].a build-a64/compat/armral/libarmral_compat.a; do
+            case $a in *_internal.a) continue;; esac
+            aarch64-linux-gnu-nm -u $a | grep -E '_Zn[wa]|_Zd[la]|__cxa|__gxx|_ZSt|_ZNSt|_Unwind' && exit 1
+            aarch64-linux-gnu-nm -g --defined-only $a | awk 'NF==3{print $3}' \
+              | grep -vE '^(nr5g_|lte_|dvb_|dsp_|armral_)' && exit 1
+            case $a in *armral_compat*) ;; *) aarch64-linux-gnu-nm -g --defined-only $a | grep -E ' armral' && exit 1;; esac
+            echo "$a: ok"
+          done
       - name: SVE kernels at 128/256/512-bit vector length (qemu)
         run: |
           for vl in 16 32 64; do

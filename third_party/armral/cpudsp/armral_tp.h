@@ -74,16 +74,16 @@ armral_status cpudsp_armral_fir_filter_cs16(uint32_t size, uint32_t taps,
                                      const armral_cmplx_int16_t *input,
                                      const armral_cmplx_int16_t *coeffs,
                                      armral_cmplx_int16_t *output);
-armral_status cpudsp_armral_block_float_compr_14bit(uint32_t n_prb,
-                                             const armral_cmplx_int16_t *src,
-                                             armral_compressed_data_14bit *dst,
-                                             const armral_cmplx_int16_t *scale);
 armral_status cpudsp_armral_block_scaling_compr_8bit(uint32_t n_prb, const armral_cmplx_int16_t *src,
                                 armral_compressed_data_8bit *dst,
                                 const armral_cmplx_int16_t *scale);
 armral_status cpudsp_armral_cmplx_pseudo_inverse_direct_f32_noalloc(
     uint16_t m, uint16_t n, float32_t lambda, const armral_cmplx_f32_t *p_src,
     armral_cmplx_f32_t *p_dst, void *buffer);
+armral_status cpudsp_armral_cmplx_matmul_f32(uint16_t m, uint16_t n, uint16_t k,
+                                      const armral_cmplx_f32_t *p_src_a,
+                                      const armral_cmplx_f32_t *p_src_b,
+                                      armral_cmplx_f32_t *p_dst);
 #ifdef __cplusplus
 }
 #endif

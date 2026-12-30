@@ -17,6 +17,6 @@ solve_4x4_f32
 modulation
 demodulation
 fir_filter_cs16
-block_float_compr_14bit
 block_scaling_compr_8bit
 cmplx_pseudo_inverse_direct_f32_noalloc
+cmplx_matmul_f32

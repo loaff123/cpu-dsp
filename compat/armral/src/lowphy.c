@@ -124,6 +124,8 @@ static void mod_init(void)
 armral_status armral_modulation(uint32_t nbits, armral_modulation_type mod_type, const uint8_t *p_src,
                                 armral_cmplx_int16_t *p_dst)
 {
+    AC_TP_USE(mod_type == ARMRAL_MOD_256QAM && p_src && p_dst && AC_TP_A55,
+              cpudsp_armral_modulation(nbits, mod_type, p_src, p_dst));
     if ((unsigned)mod_type > ARMRAL_MOD_256QAM || !p_src || !p_dst)
         return ARMRAL_ARGUMENT_ERROR;
     const uint32_t qm = 2 + 2 * (uint32_t)mod_type;
@@ -205,6 +207,8 @@ static inline int8_t q8(int32_t v) { return v > 127 ? 127 : v < -128 ? -128 : (i
 armral_status armral_demodulation(uint32_t n_symbols, uint16_t ulp, armral_modulation_type mod_type,
                                   const armral_cmplx_int16_t *p_src, int8_t *p_dst)
 {
+    AC_TP_USE(mod_type == ARMRAL_MOD_16QAM && p_src && p_dst,
+              cpudsp_armral_demodulation(n_symbols, ulp, mod_type, p_src, p_dst));
     static const int16_t thr[4][3] = {{0, 0, 0}, {-5181, 0, 0}, {-5056, -2528, 0}, {-5026, -2513, -1257}};
     if ((unsigned)mod_type > ARMRAL_MOD_256QAM)
         return ARMRAL_ARGUMENT_ERROR;

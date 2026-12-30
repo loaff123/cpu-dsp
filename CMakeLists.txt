@@ -24,6 +24,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 
 enable_testing()
 find_package(Threads REQUIRED)
+include(third_party/armral/armral_tp.cmake)   # AArch64: ArmRAL-derived kernels (C++)
 # cpu-fec: channel coding (fec/README.md); the other libraries build on it
 add_subdirectory(fec)
 

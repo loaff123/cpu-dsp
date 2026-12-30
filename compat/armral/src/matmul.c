@@ -104,6 +104,8 @@ armral_status armral_cmplx_matmul_f32(uint16_t m, uint16_t n, uint16_t k,
                                       const armral_cmplx_f32_t *p_src_a,
                                       const armral_cmplx_f32_t *p_src_b, armral_cmplx_f32_t *p_dst)
 {
+    AC_TP_USE(AC_TP_BIG && m >= 8 && n >= 8 && k >= 8,
+              cpudsp_armral_cmplx_matmul_f32(m, n, k, p_src_a, p_src_b, p_dst));
     ac_gemm_f32(m, n, k, p_src_a, k, 1, 0, p_src_b, n, p_dst, n);
     return ARMRAL_SUCCESS;
 }
@@ -150,6 +152,7 @@ static void aah_dot(uint32_t m, uint32_t n, const armral_cmplx_f32_t *a, armral_
 armral_status armral_cmplx_matmul_aah_f32(uint16_t m, uint16_t n, const armral_cmplx_f32_t *p_src_a,
                                           armral_cmplx_f32_t *p_dst_c)
 {
+    AC_TP_USE(m <= 4, cpudsp_armral_cmplx_matmul_aah_f32(m, n, p_src_a, p_dst_c));
 #if AC_NEON
     if (m <= 4 && n >= 4) {
         /* every row chunk loaded once; all m (m + 1) / 2 dot products at once */
@@ -231,6 +234,7 @@ armral_status armral_cmplx_matmul_i16(uint16_t m, uint16_t n, uint16_t k,
                                       const armral_cmplx_int16_t *p_src_a,
                                       const armral_cmplx_int16_t *p_src_b, armral_cmplx_int16_t *p_dst)
 {
+    AC_TP_USE(AC_TP_A55, cpudsp_armral_cmplx_matmul_i16(m, n, k, p_src_a, p_src_b, p_dst));
     gemm_i16_64(m, n, k, p_src_a, p_src_b, p_dst);
     return ARMRAL_SUCCESS;
 }
@@ -536,6 +540,7 @@ armral_status armral_cmplx_mat_vec_mult_batch_i16(uint16_t nm, uint16_t nv, uint
 {
     if (!batch_ok(nm, nv))
         return ARMRAL_ARGUMENT_ERROR;
+    AC_TP_USE(AC_TP_ALL, cpudsp_armral_cmplx_mat_vec_mult_batch_i16(nm, nv, m, n, a, x, y));
     struct mv_layout L = {.a16 = a, .x16 = x, .y16 = y, .nm = nm, .nv = nv};
     mv_i16(&L, m, n, 0);
     return ARMRAL_SUCCESS;
@@ -645,6 +650,7 @@ armral_status armral_cmplx_mat_mult_2x2_f32(const armral_cmplx_f32_t *a, const a
 armral_status armral_cmplx_mat_mult_4x4_f32(const armral_cmplx_f32_t *a, const armral_cmplx_f32_t *b,
                                             armral_cmplx_f32_t *c)
 {
+    AC_TP_USE(AC_TP_BIG, cpudsp_armral_cmplx_mat_mult_4x4_f32(a, b, c));
 #if AC_NEON
     /* column c of C = sum_t B[t][c] * column t of A: 4 columns x 4 rows */
     float32x4x2_t A[4];

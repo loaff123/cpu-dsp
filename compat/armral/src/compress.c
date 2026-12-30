@@ -311,6 +311,8 @@ static void bs_decompress(uint32_t n_prb, const int8_t *src, uint32_t stride, in
                                                      armral_compressed_data_##W##bit *dst,       \
                                                      const armral_cmplx_int16_t *scale)         \
     {                                                                                           \
+        AC_TP_USE(W == 8, cpudsp_armral_block_scaling_compr_8bit(n_prb, src,                    \
+                                                      (armral_compressed_data_8bit *)dst, scale)); \
         bs_compress(n_prb, src, &dst->exp, sizeof *dst, W, scale);                              \
         return ARMRAL_SUCCESS;                                                                  \
     }                                                                                           \
